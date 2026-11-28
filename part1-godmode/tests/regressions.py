@@ -467,7 +467,7 @@ def logs_insights_aliases_dont_shadow_their_field():
       "without its own log group gets one AWS creates on first run, with no retention.")
 def every_log_group_has_retention():
     problems = []
-    for path in sorted(P2.rglob("*.yaml")):
+    for path in sorted(P2.rglob("*.yaml")) + sorted((P1 / "out" / "stacks").glob("*.yaml")):
         text = path.read_text()
         if "AWSTemplateFormatVersion" not in text and "Resources:" not in text:
             continue
@@ -1471,6 +1471,122 @@ def every_aws_writer_checks_the_account():
                          capture_output=True, text=True).stdout.splitlines()
     problems += [f"a 12-digit account id in the repo: {l[:100]}" for l in ids
                  if not re.search(r"000000000000|123456789012|111111111111|222222222222|999999999999|111122223333", l)]
+    return problems
+
+
+GUARDRAILS_STACK = P1 / "out" / "stacks" / "build-guardrails.yaml"
+# What build-guardrails may contain: nothing that creates or widens an identity (#99). The roles, budget-stop and the
+# boundary are build-godmode's, deployed only from CloudShell.
+GUARDRAILS_STACK_TYPES = {
+    "AWS::Budgets::Budget", "AWS::Budgets::BudgetsAction", "AWS::IAM::RolePolicy", "AWS::Logs::LogGroup",
+    "AWS::Lambda::Function", "AWS::Lambda::Permission", "AWS::SNS::Topic", "AWS::SNS::TopicPolicy",
+    "AWS::SNS::Subscription", "AWS::CloudWatch::Alarm", "AWS::CE::AnomalyMonitor", "AWS::CE::AnomalySubscription"}
+
+
+@rule("2026-11-29 (#99): bootstrap-budget-stop.sh becomes the stack build-guardrails. Each of the script's past "
+      "mistakes must stay fixed in the template: the budget counting what would be billed (2026-11-16), its limit from "
+      "policy.yaml (2026-11-17), the usage budget alerting only (2026-11-26), the automatic stop reaching the kill "
+      "switch, the fast-stop alarms and kill-switch flags (#30), its reserved executions (#30 fix 6), Sydney only "
+      "(2026-11-27), parameters always passed (2026-11-16), and no way to widen permissions from the pipeline (#42).")
+def guardrails_stack_keeps_the_scripts_fixes(path=None):
+    import yaml
+    path = Path(path or GUARDRAILS_STACK)
+    if not path.exists():
+        return [f"{path.name} is missing: run build-policies.py"]
+    tpl = yaml.safe_load(path.read_text())
+    s = yaml.safe_load((P1 / "policy.yaml").read_text())["account_settings"]
+    stop = s["budget_stop"]
+    res = tpl.get("Resources", {})
+    by_type = {}
+    for name, r in res.items():
+        by_type.setdefault(r["Type"], {})[name] = r.get("Properties", {})
+    problems = []
+    for kind in sorted(set(by_type) - GUARDRAILS_STACK_TYPES):
+        problems.append(f"{path.name}: has {kind}, which build-guardrails may not create (only build-godmode, from CloudShell)")
+    budgets = {p["Budget"]["BudgetName"]: (n, p) for n, p in by_type.get("AWS::Budgets::Budget", {}).items()}
+    if "guardrail-monthly" not in budgets or "guardrail-monthly-usage" not in budgets:
+        return problems + [f"{path.name}: needs both budgets guardrail-monthly and guardrail-monthly-usage"]
+    (stop_name, sb), (usage_name, ub) = budgets["guardrail-monthly"], budgets["guardrail-monthly-usage"]
+    if sb["Budget"].get("CostTypes") != {"IncludeCredit": True, "IncludeRefund": False, "IncludeTax": True}:
+        problems.append("guardrail-monthly doesn't count what would be billed (credits on, refunds off, tax on)")
+    if (ub["Budget"].get("CostTypes") or {}).get("IncludeCredit") is not False:
+        problems.append("guardrail-monthly-usage doesn't count usage before credits")
+    if sb["Budget"]["BudgetLimit"]["Amount"] != s["budget_usd"]:
+        problems.append(f"guardrail-monthly's limit isn't policy.yaml budget_usd ({s['budget_usd']})")
+    if ub["Budget"]["BudgetLimit"]["Amount"] != s["usage_alert_usd"]:
+        problems.append(f"guardrail-monthly-usage's limit isn't policy.yaml usage_alert_usd ({s['usage_alert_usd']})")
+    actions = by_type.get("AWS::Budgets::BudgetsAction", {})
+    on = {a.get("BudgetName", {}).get("Ref") for a in actions.values()}
+    if usage_name in on:
+        problems.append("guardrail-monthly-usage has a budget action; it's alerts only")
+    act = [a for a in actions.values() if a.get("BudgetName", {}).get("Ref") == stop_name]
+    if not act:
+        problems.append("guardrail-monthly has no budget action")
+    for a in act:
+        if a.get("ApprovalModel") != "AUTOMATIC":
+            problems.append("the budget action isn't automatic")
+        if a.get("ActionThreshold", {}).get("Value") != stop["at_percent"] or a.get("NotificationType") != "ACTUAL":
+            problems.append(f"the budget action doesn't fire at {stop['at_percent']} % of ACTUAL spend")
+        if "policy/guardrails/budget-stop" not in json.dumps(a.get("Definition")):
+            problems.append("the budget action doesn't attach guardrails/budget-stop")
+    sns_at = [n for n in sb.get("NotificationsWithSubscribers", [])
+              if n["Notification"]["NotificationType"] == "ACTUAL" and n["Notification"]["Threshold"] == stop["at_percent"]
+              and any(x["SubscriptionType"] == "SNS" for x in n["Subscribers"])]
+    if not sns_at:
+        problems.append("the budget no longer notifies the kill switch at the stop")
+    fns = by_type.get("AWS::Lambda::Function", {})
+    ks = fns.get("KillSwitch")
+    if not ks or ks.get("FunctionName") != "guardrail-kill-switch":
+        return problems + ["there's no guardrail-kill-switch Lambda (KillSwitch)"]
+    env = ks.get("Environment", {}).get("Variables", {})
+    if env.get("REGIONS") != "ap-southeast-2":
+        problems.append("the kill switch sweeps a region other than Sydney")
+    for var in ("TERMINATE_INSTANCES", "DELETE_RUNNER_AMIS", "THROTTLE_LAMBDAS", "DELETE_DETACHED_VOLUMES",
+                "RELEASE_UNUSED_ADDRESSES", "DELETE_INTERFACE_ENDPOINTS"):
+        if env.get(var) != "true":
+            problems.append(f"the kill switch doesn't get {var}=true")
+    if ks.get("Code", {}).get("ZipFile") != (P1 / "bootstrap" / "kill_switch.py").read_text():
+        problems.append("the kill switch's inline code isn't bootstrap/kill_switch.py")
+    if ks.get("ReservedConcurrentExecutions") != {"Fn::If": ["ReserveKillSwitch", 2, {"Ref": "AWS::NoValue"}]}:
+        problems.append("the kill switch doesn't reserve 2 executions (when the account's limit allows it)")
+    alarms = {p["AlarmName"]: p for p in by_type.get("AWS::CloudWatch::Alarm", {}).values()}
+    fast = stop["fast_stop"]
+    want = {"guardrail-fast-network-out": fast["network_out_gib"] * 1024 ** 3,
+            "guardrail-fast-lambda-invocations": fast["lambda_invocations"],
+            "guardrail-fast-lambda-concurrency": fast["lambda_concurrent"],
+            "guardrail-fast-log-ingest": fast["log_ingest_mib"] * 1024 ** 2}
+    for name, threshold in want.items():
+        a = alarms.get(name)
+        if not a:
+            problems.append(f"{path.name} doesn't create alarm {name}")
+        elif a.get("Threshold") != threshold or not a.get("AlarmActions"):
+            problems.append(f"alarm {name}: threshold isn't policy.yaml's ({threshold}) or it has no action")
+    conc = alarms.get("guardrail-fast-lambda-concurrency", {})
+    if conc.get("MetricName") != "ConcurrentExecutions" or conc.get("Statistic") != "Maximum":
+        problems.append("guardrail-fast-lambda-concurrency doesn't watch the Maximum of ConcurrentExecutions")
+    for name, p in by_type.get("AWS::IAM::RolePolicy", {}).items():
+        if p.get("RoleName") not in ("budget-action-runner", "budget-kill-switch"):
+            problems.append(f"{name}: an inline policy on {p.get('RoleName')}, not one of the two helper roles")
+        for st in p.get("PolicyDocument", {}).get("Statement", []):
+            acts = [st["Action"]] if isinstance(st["Action"], str) else st["Action"]
+            if st["Effect"] != "Allow":
+                continue
+            for a in acts:
+                if a.startswith(("sts:", "iam:Pass", "iam:Put", "iam:Create", "iam:Update", "iam:Delete")) or a.endswith("*") \
+                        or a in ("lambda:UpdateFunctionCode", "lambda:CreateFunction", "lambda:InvokeFunction"):
+                    problems.append(f"{name} {st.get('Sid')}: allows {a}")
+            if any(a.startswith("iam:") for a in acts) and "policy/guardrails/budget-stop" not in json.dumps(st.get("Condition", {})):
+                problems.append(f"{name} {st.get('Sid')}: IAM attach not limited to guardrails/budget-stop")
+    for name, p in tpl.get("Parameters", {}).items():
+        if "Default" in p:
+            problems.append(f"{path.name}: parameter {name} has a Default (deploys must pass every parameter)")
+    if '"ap-southeast-2"' not in json.dumps(tpl.get("Rules", {})):
+        problems.append(f"{path.name} has no rule keeping it in Sydney")
+    for name, r in res.items():
+        tags = (r.get("Properties") or {}).get("Tags") or []
+        keys = tags.keys() if isinstance(tags, dict) else [x.get("Key") for x in tags]
+        if "resource-group" in keys:
+            problems.append(f"{name} is tagged resource-group: the kill switch would throttle or delete a guardrail")
     return problems
 
 

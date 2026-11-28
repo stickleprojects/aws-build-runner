@@ -23,6 +23,7 @@ concurrency:
 env:
   PYYAML_VERSION: "6.0.3"
   PARLIAMENT_VERSION: "1.6.4"
+  CFN_LINT_VERSION: "1.61.0"
 
 jobs:
   policy:
@@ -46,7 +47,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install tools (pinned)
-        run: pip install --quiet "pyyaml==${PYYAML_VERSION}" "parliament==${PARLIAMENT_VERSION}" "setuptools<81"
+        run: pip install --quiet "pyyaml==${PYYAML_VERSION}" "parliament==${PARLIAMENT_VERSION}" "cfn-lint==${CFN_LINT_VERSION}" "setuptools<81"
 
       - name: Commits use noreply email addresses only
         if: github.event_name == 'pull_request'
@@ -112,11 +113,17 @@ jobs:
           done
           exit $status
 
+      - name: Lint the generated stacks (cfn-lint)
+        run: cfn-lint --regions ap-southeast-2 -- part1-godmode/out/stacks/*.yaml
+
       - name: Regression rules (one per past mistake)
         run: python3 -I part1-godmode/tests/regressions.py
 
       - name: Kill switch tests (offline)
         run: python3 -I part1-godmode/tests/test_kill_switch.py
+
+      - name: Guardrails stack tests (offline)
+        run: python3 -I part1-godmode/tests/test_guardrails_stack.py
 
       - name: Guardrails drift check tests (offline)
         run: python3 -I part1-godmode/tests/test_guardrails_check.py
@@ -191,10 +198,11 @@ jobs:
         run: |
           commit="$(git rev-parse HEAD)"
           dir="$RUNNER_TEMP/policies"
-          mkdir -p "$dir/out"
+          mkdir -p "$dir/out/stacks"
           cp part1-godmode/out/*.json "$dir/out/"
+          cp part1-godmode/out/stacks/*.yaml "$dir/out/stacks/"   # apply.sh compares the whole of out/ (diff -r)
           cp part1-godmode/POLICY.md part1-godmode/policy.yaml "$dir/"
-          (cd "$dir" && sha256sum out/*.json POLICY.md policy.yaml > SHA256SUMS)
+          (cd "$dir" && sha256sum out/*.json out/stacks/*.yaml POLICY.md policy.yaml > SHA256SUMS)
           pending=false; grep -q '^> \*\*DRAFT' part1-godmode/POLICY.md && pending=true
           jq -n --arg commit "$commit" --arg ref "$REF" --arg event "$EVENT" --arg repo "$REPO" \
                 --arg run_id "$RUN_ID" --arg run_attempt "$RUN_ATTEMPT" --argjson pending "$pending" \
