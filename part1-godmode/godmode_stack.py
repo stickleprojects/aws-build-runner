@@ -122,5 +122,5 @@ def template():
     }
 
 
-def render(_policy=None):
+def render(_policy=None, _docs=None):
     return guardrails_stack.dump(template())

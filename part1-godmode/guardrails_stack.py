@@ -273,6 +273,6 @@ def dump(doc):
     return yaml.dump(doc, Dumper=Dumper, sort_keys=False, width=120, allow_unicode=True)
 
 
-def render(p):
+def render(p, _docs=None):
     code = (HERE / "bootstrap" / "kill_switch.py").read_text()
     return dump(template(p, code))

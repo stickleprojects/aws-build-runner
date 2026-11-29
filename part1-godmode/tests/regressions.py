@@ -1693,6 +1693,80 @@ def godmode_stack_is_the_bootstrap_files(path=None, guardrails=None):
     return problems
 
 
+CLAUDE_STACK = P1 / "out" / "stacks" / "guardrail-claude.yaml"
+CLAUDE_STACK_POLICIES = {"ClaudeBoundary": "claude-boundary.json", "ClaudeAssistantIam": "claude-assistant-iam.json",
+                         "ClaudeAssistantPolicy": "claude-assistant-policy.json"}
+
+
+@rule("2026-11-29 (#101): apply.sh's policies and Claude's user become the stack guardrail-claude. Its documents must "
+      "stay exactly out/*.json, which verify.py checks (offline and in the IAM simulator); claude-assistant-iam, with "
+      "the protected denies, must be written first (#115); and the stack must never hold the access key (a stack "
+      "keeps it in its outputs and events), a password, a group or an inline policy that would grant past the review.")
+def claude_stack_is_the_generated_policies(path=None):
+    import yaml
+    path = Path(path or CLAUDE_STACK)
+    if not path.exists():
+        return [f"{path.name} is missing: run build-policies.py"]
+    text = path.read_text()
+    tpl = yaml.safe_load(text)
+    res = tpl.get("Resources", {})
+    problems = []
+    if len(text.encode()) > 51200:
+        problems.append(f"{path.name} is {len(text.encode())} bytes; CloudFormation takes at most 51,200 inline")
+    boundary = yaml.safe_load((P1 / "policy.yaml").read_text())["iam"]["boundary"]
+    folder, _, bname = boundary.rpartition("/")
+    names = {"ClaudeBoundary": (bname, f"/{folder}/"), "ClaudeAssistantIam": ("claude-assistant-iam", "/"),
+             "ClaudeAssistantPolicy": ("claude-assistant-policy", "/")}
+    users = {n: r for n, r in res.items() if r["Type"] == "AWS::IAM::User"}
+    for n, r in res.items():
+        if r["Type"] not in ("AWS::IAM::ManagedPolicy", "AWS::IAM::User"):
+            problems.append(f"{path.name}: {n} is {r['Type']}; guardrail-claude holds only Claude's user and its policies "
+                            "(the access key is made in CloudShell)")
+    for logical, file in CLAUDE_STACK_POLICIES.items():
+        r = res.get(logical)
+        if not r or r["Type"] != "AWS::IAM::ManagedPolicy":
+            problems.append(f"{path.name}: managed policy {logical} is missing")
+            continue
+        p = r["Properties"]
+        if (p.get("ManagedPolicyName"), p.get("Path")) != names[logical]:
+            problems.append(f"{logical}: must be {names[logical][1]}{names[logical][0]}, as apply.sh places it")
+        if unsub(p.get("PolicyDocument")) != json.loads((P1 / "out" / file).read_text()):
+            problems.append(f"{logical}: its document isn't out/{file}, so verify.py didn't check what it deploys")
+        for k in ("Users", "Groups", "Roles"):
+            if p.get(k):
+                problems.append(f"{logical}: attaches itself through {k}; only the user's ManagedPolicyArns attach")
+    extra = sorted(n for n, r in res.items() if r["Type"] == "AWS::IAM::ManagedPolicy" and n not in CLAUDE_STACK_POLICIES)
+    if extra:
+        problems.append(f"{path.name}: managed policies not generated from policy.yaml: {extra}")
+    dep = res.get("ClaudeAssistantPolicy", {}).get("DependsOn")
+    if "ClaudeAssistantIam" not in ([dep] if isinstance(dep, str) else dep or []):
+        problems.append("ClaudeAssistantPolicy must DependsOn ClaudeAssistantIam: it holds the protected denies, so it's written first")
+    if len(users) != 1:
+        problems.append(f"{path.name}: exactly one user, Claude's; found {sorted(users)}")
+    for n, r in users.items():
+        p = r["Properties"]
+        if p.get("UserName") != {"Ref": "ClaudeUser"}:
+            problems.append(f"{n}: the user's name must be the ClaudeUser parameter")
+        if p.get("ManagedPolicyArns") != [{"Ref": "ClaudeAssistantIam"}, {"Ref": "ClaudeAssistantPolicy"}]:
+            problems.append(f"{n}: the user carries exactly claude-assistant-iam and claude-assistant-policy")
+        for k in ("Policies", "Groups", "LoginProfile"):
+            if p.get(k):
+                problems.append(f"{n}: has {k}; Claude's access is only the two reviewed managed policies, and no console password")
+        if p.get("Path", "/") != "/":
+            problems.append(f"{n}: the user stays at path /; the guardrails name it user/<name>")
+    for name, p in tpl.get("Parameters", {}).items():
+        if "Default" in p:
+            problems.append(f"{path.name}: parameter {name} has a Default (deploys must pass every parameter)")
+    if '"ap-southeast-2"' not in json.dumps(tpl.get("Rules", {})):
+        problems.append(f"{path.name} has no rule keeping it in Sydney")
+    for name, r in res.items():
+        if "resource-group" in [x.get("Key") for x in (r.get("Properties") or {}).get("Tags") or []]:
+            problems.append(f"{name} is tagged resource-group: the kill switch acts on tagged things")
+    if "AccessKey" in json.dumps(tpl.get("Outputs", {})) or "SecretAccessKey" in text:
+        problems.append(f"{path.name}: an access key in the outputs")
+    return problems
+
+
 @rule("2026-11-29 (Kieron, #115): the guardrail stacks were named build-godmode and build-guardrails, like the stacks "
       "Claude deploys, and Claude's allow-list grants cloudformation:* on every stack. Claude couldn't widen anything "
       "through them, but it could delete, cancel, wedge or block them. They're guardrail-*, which Claude can only read.")
@@ -1702,9 +1776,10 @@ def guardrail_stacks_are_protected(stacks=None):
     names = stacks
     if names is None:
         sys.path.insert(0, str(P1))
+        import claude_stack
         import godmode_stack
         import guardrails_stack
-        names = [godmode_stack.STACK, guardrails_stack.STACK]
+        names = [godmode_stack.STACK, claude_stack.STACK, guardrails_stack.STACK]
     for name in names:
         if not name.startswith("guardrail-"):
             problems.append(f"stack {name}: a guardrail stack must be named guardrail-*, which Claude may only read")

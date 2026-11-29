@@ -29,8 +29,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # python3 -I leaves this folder off sys.path
 import godmode_stack  # noqa: E402
 import guardrails_stack  # noqa: E402
+import claude_stack  # noqa: E402
 
-STACKS = (godmode_stack, guardrails_stack)  # each writes out/stacks/<STACK>.yaml
+STACKS = (godmode_stack, claude_stack, guardrails_stack)  # each writes out/stacks/<STACK>.yaml
 MAX_POLICY_CHARS = 6144
 
 
@@ -471,7 +472,7 @@ def main() -> int:
     too_big = [n for n, s in sizes.items() if s > MAX_POLICY_CHARS]
     text = summary(p, pending, sizes)
 
-    stacks = {HERE / "out" / "stacks" / f"{m.STACK}.yaml": m.render(p) for m in STACKS}
+    stacks = {HERE / "out" / "stacks" / f"{m.STACK}.yaml": m.render(p, docs) for m in STACKS}
 
     if args.check:
         current = (HERE / "POLICY.md").read_text() if (HERE / "POLICY.md").exists() else ""
