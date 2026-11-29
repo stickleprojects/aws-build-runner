@@ -122,6 +122,9 @@ jobs:
       - name: Kill switch tests (offline)
         run: python3 -I part1-godmode/tests/test_kill_switch.py
 
+      - name: Godmode stack tests (offline)
+        run: python3 -I part1-godmode/tests/test_godmode_stack.py
+
       - name: Guardrails stack tests (offline)
         run: python3 -I part1-godmode/tests/test_guardrails_stack.py
 

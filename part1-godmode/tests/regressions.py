@@ -1590,6 +1590,109 @@ def guardrails_stack_keeps_the_scripts_fixes(path=None):
     return problems
 
 
+GODMODE_STACK = P1 / "out" / "stacks" / "build-godmode.yaml"
+# role or policy name -> the bootstrap files its documents must be (trust, inline policy) or (policy document,)
+GODMODE_DOCS = {
+    "aws-build-runner-apply": ("apply-role-trust.json", "apply-role-policy.json"),
+    "aws-build-runner-guardrails-check": ("guardrails-check-role-trust.json", "guardrails-check-role-policy.json"),
+    "aws-build-runner-guardrails": ("guardrails-role-trust.json", "guardrails-role-policy.json"),
+    "budget-action-runner": ("budget-action-runner-trust.json", None),
+    "budget-kill-switch": ("budget-kill-switch-trust.json", None),
+    "guardrail-roles-boundary": ("guardrail-roles-boundary.json",),
+    "budget-stop": ("budget-stop-policy.json",),
+}
+
+
+def unsub(node):
+    """A template document back in the bootstrap files' form: Fn::Sub strings with {{ACCOUNT_ID}}, {{CLAUDE_USER}}."""
+    if isinstance(node, dict):
+        if set(node) == {"Fn::Sub"} and isinstance(node["Fn::Sub"], str):
+            return node["Fn::Sub"].replace("${AWS::AccountId}", "{{ACCOUNT_ID}}").replace("${ClaudeUser}", "{{CLAUDE_USER}}")
+        return {k: unsub(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [unsub(x) for x in node]
+    return node
+
+
+@rule("2026-11-29 (#100): bootstrap-github-apply.sh becomes the stack build-godmode. Its documents must stay exactly "
+      "the bootstrap/*.json files, which the escalation and trust rules check (2026-11-16 trust on main only; "
+      "2026-11-27 pipeline roles that could widen themselves). The helper roles keep the boundary and get no policy "
+      "here; nothing else (users, keys, groups) may appear; and build-guardrails must find what it names.")
+def godmode_stack_is_the_bootstrap_files(path=None, guardrails=None):
+    import yaml
+    path, guardrails = Path(path or GODMODE_STACK), Path(guardrails or GUARDRAILS_STACK)
+    if not path.exists():
+        return [f"{path.name} is missing: run build-policies.py"]
+    tpl = yaml.safe_load(path.read_text())
+    res = tpl.get("Resources", {})
+    problems = []
+    allowed = {"AWS::IAM::OIDCProvider", "AWS::IAM::Role", "AWS::IAM::ManagedPolicy"}
+    for name, r in res.items():
+        if r["Type"] not in allowed:
+            problems.append(f"{path.name}: {name} is {r['Type']}; build-godmode holds only the OIDC provider, roles and policies")
+    seen = set()
+    for logical, r in res.items():
+        p = r.get("Properties", {})
+        if r["Type"] == "AWS::IAM::OIDCProvider":
+            if p.get("Url") != "https://token.actions.githubusercontent.com" or p.get("ClientIdList") != ["sts.amazonaws.com"]:
+                problems.append(f"{logical}: the OIDC provider must be GitHub's, for sts.amazonaws.com only")
+            continue
+        name = p.get("RoleName") or p.get("ManagedPolicyName")
+        files = GODMODE_DOCS.get(name)
+        if not files:
+            problems.append(f"{logical}: {name} isn't one of build-godmode's known roles and policies")
+            continue
+        seen.add(name)
+        def same(doc, file):
+            want = json.loads((P1 / "bootstrap" / file).read_text())
+            if unsub(doc) != want:
+                problems.append(f"{logical}: its document isn't bootstrap/{file}")
+        if r["Type"] == "AWS::IAM::ManagedPolicy":
+            same(p.get("PolicyDocument"), files[0])
+            if p.get("Path") != "/guardrails/":
+                problems.append(f"{logical}: policy {name} must be under /guardrails/")
+            continue
+        same(p.get("AssumeRolePolicyDocument"), files[0])
+        if p.get("ManagedPolicyArns"):
+            problems.append(f"{logical}: role {name} has managed policies attached")
+        if files[1] is None:   # a helper role: the boundary, no policies (build-guardrails adds them)
+            if p.get("PermissionsBoundary") != {"Ref": "GuardrailRolesBoundary"}:
+                problems.append(f"{logical}: helper role {name} without the boundary guardrail-roles-boundary")
+            if p.get("Policies"):
+                problems.append(f"{logical}: helper role {name} has policies here; build-guardrails sets them, under the boundary")
+            if p.get("Path") != "/guardrails/":
+                problems.append(f"{logical}: helper role {name} must be under /guardrails/")
+        else:
+            pols = p.get("Policies") or []
+            if len(pols) != 1:
+                problems.append(f"{logical}: role {name} needs exactly one inline policy")
+            for pol in pols:
+                same(pol.get("PolicyDocument"), files[1])
+            if p.get("Path") != "/godmode/" or p.get("MaxSessionDuration", 3600) > 3600:
+                problems.append(f"{logical}: role {name} must be under /godmode/ with sessions of at most an hour")
+    for name in sorted(set(GODMODE_DOCS) - seen):
+        problems.append(f"{path.name}: {name} is missing")
+    for name, p in tpl.get("Parameters", {}).items():
+        if "Default" in p:
+            problems.append(f"{path.name}: parameter {name} has a Default (deploys must pass every parameter)")
+    if '"ap-southeast-2"' not in json.dumps(tpl.get("Rules", {})):
+        problems.append(f"{path.name} has no rule keeping it in Sydney")
+    for name, r in res.items():
+        tags = (r.get("Properties") or {}).get("Tags") or []
+        if "resource-group" in [x.get("Key") for x in tags]:
+            problems.append(f"{name} is tagged resource-group: the kill switch acts on tagged things")
+    if guardrails.exists():
+        g = yaml.safe_load(guardrails.read_text())
+        helpers = {r["Properties"]["RoleName"] for r in res.values()
+                   if r["Type"] == "AWS::IAM::Role" and r["Properties"].get("Path") == "/guardrails/"}
+        for logical, r in g.get("Resources", {}).items():
+            if r["Type"] == "AWS::IAM::RolePolicy" and r["Properties"]["RoleName"] not in helpers:
+                problems.append(f"build-guardrails {logical} names role {r['Properties']['RoleName']}, which build-godmode doesn't make")
+        if "role/guardrails/budget-action-runner" not in json.dumps(g) or "policy/guardrails/budget-stop" not in json.dumps(g):
+            problems.append("build-guardrails no longer names guardrails/budget-action-runner and guardrails/budget-stop")
+    return problems
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}
