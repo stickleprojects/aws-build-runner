@@ -91,10 +91,23 @@ Commands for drafting: `python3 -I build-policies.py --draft`, `./verify.py --of
 | [lib.sh](lib.sh) | Shared helpers for apply/rollback: IAM tag values cleaned, deployment status descriptions capped |
 | [tests/regressions.py](tests/regressions.py) | One rule per past mistake, each with what went wrong; runs in CI with `shellcheck` |
 | [rollback.sh](rollback.sh) | **Admin only.** Puts the previous policy versions back, marks the deployment inactive, opens a "revert in git" issue |
+| [bootstrap-build-runner-account.sh](bootstrap-build-runner-account.sh) | **Godmode, management account, once (#103).** Creates the member account `build-runner` with no root credentials (centralized root access first), puts it in OU `spend-capped`, audits its root user, checks the region lock applies, and requests the Lambda limit of 1,000. Idempotent |
 | [bootstrap-github-apply.sh](bootstrap-github-apply.sh), [bootstrap/](bootstrap/) | **Godmode, once.** GitHub OIDC provider plus the role `godmode/aws-build-runner-apply` that the **apply** workflow uses, with only these scripts' permissions |
 | [CHECKLIST.md](CHECKLIST.md) | The first godmode session, step by step |
 | [../.github/workflows/policy.yml](../.github/workflows/policy.yml) | CI: generate, check, store the artifact, report the applied state. Never touches AWS |
 | [../.github/workflows/apply.yml](../.github/workflows/apply.yml) | Apply or roll back, run by hand on `main`, after your approval |
+
+## Rebuilding the build-runner account (#17)
+
+One command per step, each idempotent, so the account can be rebuilt from nothing without pasting more than the
+`export` line. The steps still to come are filled in by their sub-issues.
+
+| # | Where | Command |
+|---|---|---|
+| 1 | CloudShell, management account | `export AWS_ALERT_EMAIL=…; cd ~/aws-build-runner && git pull && part1-godmode/bootstrap-build-runner-account.sh`, then give Claude the `AWS_ACCOUNT_ID=` line it prints (#103) |
+| 2 | CloudShell, build-runner | the stacks `build-godmode`, `build-claude`, `build-guardrails`, in that order (#104) |
+| 3 | Laptop and GitHub | Claude's profile and the environments' secrets (#105) |
+| 4 | Claude | the runner stacks and a bake (#106) |
 
 ## Status
 
