@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared helpers for apply.sh and rollback.sh (source it). Each exists because of a real failure;
+# Shared helpers for the godmode scripts (source it). Each exists because of a real failure;
 # tests/regressions.py makes sure nothing bypasses them.
 
 # IAM tag values allow only letters, digits, spaces and _ . : / = + - @, at most 256 characters.
@@ -43,4 +43,32 @@ tag_applied() {
 gh_deployment_status() {
   gh api "repos/$1/deployments/$2/statuses" -f state="$3" -f environment="$4" \
     -f description="${5:0:140}" >/dev/null
+}
+
+# require_reviewed_main: refuse unless this checkout is origin/main, clean. Godmode scripts run only reviewed code.
+# Prints the short commit.
+require_reviewed_main() {
+  git fetch -q origin main
+  [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] \
+    || { echo "Refusing: this checkout isn't origin/main. git checkout main && git pull, then rerun." >&2; return 1; }
+  [[ -z "$(git status --porcelain)" ]] || { echo "Refusing: the checkout has local changes." >&2; git status --short >&2; return 1; }
+  git rev-parse --short HEAD
+}
+
+# into_member_account NAME SESSION: from the organization's management account, assume OrganizationAccountAccessRole
+# in member account NAME and export its credentials, checking they really are that account's. Sets ACCT.
+into_member_account() {
+  local name="$1" session="$2" master
+  read -r _ master <<<"$(aws organizations describe-organization --query 'Organization.[Id,MasterAccountId]' --output text)"
+  [[ "$(aws sts get-caller-identity --query Account --output text)" == "$master" ]] \
+    || { echo "Refusing: run this in the organization's management account." >&2; return 1; }
+  ACCT="$(aws organizations list-accounts --query "Accounts[?Name=='${name}'].Id | [0]" --output text)"
+  [[ "$ACCT" =~ ^[0-9]{12}$ ]] || { echo "No account ${name}: run bootstrap-build-runner-account.sh first." >&2; return 1; }
+  read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN <<<"$(aws sts assume-role \
+    --role-arn "arn:aws:iam::${ACCT}:role/OrganizationAccountAccessRole" --role-session-name "$session" \
+    --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)"
+  export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+  [[ "$(aws sts get-caller-identity --query Account --output text)" == "$ACCT" ]] \
+    || { echo "Refusing: the session isn't in ${name}." >&2; return 1; }
+  echo "account …${ACCT: -4}"
 }
