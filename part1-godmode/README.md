@@ -94,6 +94,7 @@ Commands for drafting: `python3 -I build-policies.py --draft`, `./verify.py --of
 | [tests/regressions.py](tests/regressions.py) | One rule per past mistake, each with what went wrong; runs in CI with `shellcheck` |
 | [rollback.sh](rollback.sh) | **Admin only.** Puts the previous policy versions back, marks the deployment inactive, opens a "revert in git" issue |
 | [bootstrap-build-runner-account.sh](bootstrap-build-runner-account.sh) | **Godmode, management account, once (#103).** Creates the member account `build-runner` with no root credentials (centralized root access first), puts it in OU `spend-capped`, audits its root user, checks the region lock applies, and requests the Lambda limit of 1,000. Idempotent |
+| [deploy-guardrail-stacks.sh](deploy-guardrail-stacks.sh), [stack_documents.py](stack_documents.py) | **Godmode, management account CloudShell (#104).** Deploys the three guardrail stacks into `build-runner` through `OrganizationAccountAccessRole`. It refuses unless the checkout is `origin/main`, clean and fresh. Access Analyzer validates every IAM document first (`stack_documents.py` fills them in for the account), and each stack gets termination protection. `StopRoles` is the `budget_stop` roles that exist, and the kill switch reserves 2 executions once Lambda leaves 100 unreserved. Idempotent: rerun after a stack change, or after #106 so the stop covers the runner's roles. Tested offline by `tests/test_deploy_guardrail_stacks.py` |
 | [bootstrap-github-apply.sh](bootstrap-github-apply.sh), [bootstrap/](bootstrap/) | **Godmode, once.** GitHub OIDC provider plus the role `godmode/aws-build-runner-apply` that the **apply** workflow uses, with only these scripts' permissions |
 | [CHECKLIST.md](CHECKLIST.md) | The first godmode session, step by step |
 | [../.github/workflows/policy.yml](../.github/workflows/policy.yml) | CI: generate, check, store the artifact, report the applied state. Never touches AWS |
@@ -107,7 +108,7 @@ One command per step, each idempotent, so the account can be rebuilt from nothin
 | # | Where | Command |
 |---|---|---|
 | 1 | CloudShell, management account | `export AWS_ALERT_EMAIL=…; cd ~/aws-build-runner && git pull && part1-godmode/bootstrap-build-runner-account.sh`, then give Claude the `AWS_ACCOUNT_ID=` line it prints (#103) |
-| 2 | CloudShell, management account (into build-runner through `OrganizationAccountAccessRole`) | the stacks `guardrail-godmode`, `guardrail-claude`, `guardrail-stops`, in that order (#104) |
+| 2 | CloudShell, management account (into build-runner through `OrganizationAccountAccessRole`) | `export AWS_CLAUDE_USER=… AWS_ALERT_EMAIL=…; cd ~/aws-build-runner && git pull && part1-godmode/deploy-guardrail-stacks.sh`: `guardrail-godmode`, `guardrail-claude`, `guardrail-stops`, in that order, after Access Analyzer; then confirm the alert email (#104) |
 | 3 | Laptop and GitHub | Claude's profile and the environments' secrets (#105) |
 | 4 | Claude | the runner stacks and a bake (#106) |
 

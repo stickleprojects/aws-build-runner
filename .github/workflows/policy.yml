@@ -128,6 +128,9 @@ jobs:
       - name: Claude stack tests (offline)
         run: python3 -I part1-godmode/tests/test_claude_stack.py
 
+      - name: Guardrail stacks deploy script tests (offline)
+        run: python3 -I part1-godmode/tests/test_deploy_guardrail_stacks.py
+
       - name: Guardrails stack tests (offline)
         run: python3 -I part1-godmode/tests/test_guardrails_stack.py
 
