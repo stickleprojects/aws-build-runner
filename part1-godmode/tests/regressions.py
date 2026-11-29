@@ -1460,8 +1460,17 @@ def every_aws_writer_checks_the_account():
                 problems.append(f"{rel} changes AWS without require_account (part2-runner/lib/account.sh)")
             elif code.index(src) > first_write:
                 problems.append(f"{rel} calls require_account only after changing AWS")
+        elif re.search(r"^\s*into_member_account ", code, re.M):
+            # lib.sh's into_member_account checks the account (#105); it must come before the first write.
+            if re.search(r"^\s*into_member_account ", code, re.M).start() > writes.search(code).start():
+                problems.append(f"{rel} calls into_member_account only after changing AWS")
         elif "get-caller-identity --query Account" not in code:
             problems.append(f"{rel} changes AWS without comparing the credentials' account with the target's")
+    lib = (P1 / "lib.sh").read_text()
+    helper = lib.split("into_member_account() {", 1)[1].split("\n}", 1)[0] if "into_member_account() {" in lib else ""
+    if not helper or helper.count("get-caller-identity --query Account") < 2:
+        problems.append("lib.sh's into_member_account no longer checks the caller is the management account and "
+                        "the session is the member account's")
     cfg = (P1 / "config.py").read_text()
     if "if not TARGET:" not in cfg or "_from_gh" not in cfg.split("if not TARGET:")[1].split("\n")[1]:
         problems.append("config.py lets a named target fall back to the GitHub variables, which hold the default account")

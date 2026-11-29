@@ -8,7 +8,8 @@ the policies policy.yaml expects.
   check-live.py                        report; exit 1 on drift or a missing policy
   check-live.py --expect-commit SHA    also exit 1 unless every policy is tagged with SHA
 
-Runs as Claude's IAM user (iam:Get*/List*) or an admin. Account and user come from config.py.
+Runs as Claude's IAM user (iam:Get*/List*) or an admin. Account and user come from config.py, and it refuses
+credentials from another account than the target's (#105): AWS_TARGET=build-runner AWS_PROFILE=build-runner.
 """
 import argparse
 import json
@@ -47,6 +48,7 @@ def main():
 
     p = yaml.safe_load((HERE / "policy.yaml").read_text())
     cfg = config.settings()
+    config.check_account()   # a profile left on the other account would report that account's policies
     acct, user = cfg["AWS_ACCOUNT_ID"], cfg["AWS_CLAUDE_USER"]
     policies = {
         "claude-assistant-policy.json": f"arn:aws:iam::{acct}:policy/claude-assistant-policy",

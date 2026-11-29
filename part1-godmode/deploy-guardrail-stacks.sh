@@ -22,6 +22,8 @@
 # cost what they cost today (PRICING.md).
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=lib.sh
+. ./lib.sh
 
 NAME=build-runner
 REGION=ap-southeast-2
@@ -32,27 +34,12 @@ export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 yaml_get() { python3 -I -c "import yaml, json; print(json.dumps(yaml.safe_load(open('policy.yaml'))$1))"; }
 
 echo "== 1. the checkout is main, as reviewed"
-git fetch -q origin main
-[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] \
-  || { echo "Refusing: this checkout isn't origin/main. git checkout main && git pull, then rerun." >&2; exit 1; }
-[[ -z "$(git status --porcelain)" ]] || { echo "Refusing: the checkout has local changes." >&2; git status --short >&2; exit 1; }
+commit="$(require_reviewed_main)"
 python3 -I build-policies.py --check >/dev/null || { echo "Refusing: the generated stacks aren't fresh." >&2; exit 1; }
-commit="$(git rev-parse --short HEAD)"
 echo "main @ ${commit}"
 
 echo "== 2. into ${NAME}"
-read -r _ MASTER <<<"$(aws organizations describe-organization --query 'Organization.[Id,MasterAccountId]' --output text)"
-[[ "$(aws sts get-caller-identity --query Account --output text)" == "$MASTER" ]] \
-  || { echo "Refusing: run this in the organization's management account." >&2; exit 1; }
-ACCT="$(aws organizations list-accounts --query "Accounts[?Name=='${NAME}'].Id | [0]" --output text)"
-[[ "$ACCT" =~ ^[0-9]{12}$ ]] || { echo "No account ${NAME}: run bootstrap-build-runner-account.sh first." >&2; exit 1; }
-read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN <<<"$(aws sts assume-role \
-  --role-arn "arn:aws:iam::${ACCT}:role/OrganizationAccountAccessRole" --role-session-name "deploy-guardrail-stacks-${commit}" \
-  --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)"
-export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
-[[ "$(aws sts get-caller-identity --query Account --output text)" == "$ACCT" ]] \
-  || { echo "Refusing: the session isn't in ${NAME}." >&2; exit 1; }
-echo "account …${ACCT: -4}"
+into_member_account "$NAME" "deploy-guardrail-stacks-${commit}"
 
 echo "== 3. Access Analyzer on every IAM document"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
