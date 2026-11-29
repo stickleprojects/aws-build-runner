@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for the build-guardrails template (#99): it's fresh, it's what the helper roles' boundary allows,
+"""Offline tests for the guardrail-stops template (#99): it's fresh, it's what the helper roles' boundary allows,
 and the regression rule guardrails_stack_keeps_the_scripts_fixes catches each of the script's past mistakes.
 
     python3 -I part1-godmode/tests/test_guardrails_stack.py
@@ -37,13 +37,13 @@ def check(name, ok, detail=""):
 
 
 POLICY = yaml.safe_load((P1 / "policy.yaml").read_text())
-OUT = P1 / "out" / "stacks" / "build-guardrails.yaml"
+OUT = P1 / "out" / "stacks" / "guardrail-stops.yaml"
 TEXT = OUT.read_text()
 TPL = yaml.safe_load(TEXT)
 RES = TPL["Resources"]
 
 # ---------- fresh, and loadable as CloudFormation expects ----------
-check("out/stacks/build-guardrails.yaml is what build-policies.py makes from policy.yaml",
+check("out/stacks/guardrail-stops.yaml is what build-policies.py makes from policy.yaml",
       TEXT == guardrails_stack.render(POLICY))
 check("no YAML anchors or aliases (CloudFormation doesn't take them)", "&id" not in TEXT and "*id" not in TEXT)
 check("the kill switch's code is a literal block, so a diff reads as code", "ZipFile: |\n" in TEXT)
@@ -76,7 +76,7 @@ dangling = sorted({r for r in refs(TPL["Resources"]) if r not in known} | {r for
 check("every Ref, GetAtt, Sub and DependsOn names something in the template", not dangling, dangling)
 check("logical ids are alphanumeric", all(n.isalnum() for n in RES), [n for n in RES if not n.isalnum()])
 
-# ---------- the helper roles' policies stay inside their boundary (build-godmode's) ----------
+# ---------- the helper roles' policies stay inside their boundary (guardrail-godmode's) ----------
 boundary = json.loads((P1 / "bootstrap" / "guardrail-roles-boundary.json").read_text())
 allowed = {a for st in boundary["Statement"] if st["Effect"] == "Allow"
            for a in ([st["Action"]] if isinstance(st["Action"], str) else st["Action"])}
@@ -119,7 +119,7 @@ def fails_on(label, mutate, expect):
     t = copy.deepcopy(TPL)
     mutate(t)
     with tempfile.TemporaryDirectory() as d:
-        path = Path(d) / "build-guardrails.yaml"
+        path = Path(d) / "guardrail-stops.yaml"
         path.write_text(guardrails_stack.dump(t))
         problems = reg.guardrails_stack_keeps_the_scripts_fixes(path)
     check(f"rule catches: {label}", any(expect in p for p in problems), problems)

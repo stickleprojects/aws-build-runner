@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: 'build-godmode: GitHub OIDC, the pipeline roles, budget-stop, the guardrail boundary and helper roles. Generated
+Description: 'guardrail-godmode: GitHub OIDC, the pipeline roles, budget-stop, the guardrail boundary and helper roles. Generated
   by build-policies.py from bootstrap/; don''t edit. Deploy only from CloudShell.'
 Parameters:
   ClaudeUser:
@@ -13,7 +13,7 @@ Rules:
         Fn::Equals:
         - Ref: AWS::Region
         - ap-southeast-2
-      AssertDescription: build-godmode deploys only in ap-southeast-2
+      AssertDescription: guardrail-godmode deploys only in ap-southeast-2
 Resources:
   GitHubOidc:
     Type: AWS::IAM::OIDCProvider

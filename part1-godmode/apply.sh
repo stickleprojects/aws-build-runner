@@ -150,8 +150,10 @@ echo "== 4a. policies"
 boundary_name="${BOUNDARY_PATH_NAME##*/}"
 boundary_dir="${BOUNDARY_PATH_NAME%/*}"
 upsert_policy "$boundary_name" "/${boundary_dir}/" "$pol/claude-boundary.json"
-upsert_policy claude-assistant-policy / "$pol/claude-assistant-policy.json"
+# claude-assistant-iam first: it now holds the protected-resource denies (#115). Writing it before the policy that
+# used to hold them means the user is never, even for a moment, without them.
 upsert_policy claude-assistant-iam / "$pol/claude-assistant-iam.json"
+upsert_policy claude-assistant-policy / "$pol/claude-assistant-policy.json"
 
 want=("arn:aws:iam::${ACCOUNT_ID}:policy/claude-assistant-policy" "arn:aws:iam::${ACCOUNT_ID}:policy/claude-assistant-iam")
 for arn in "${want[@]}"; do aws iam attach-user-policy --user-name "$USER_NAME" --policy-arn "$arn"; done

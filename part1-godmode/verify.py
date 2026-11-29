@@ -237,6 +237,20 @@ def build_cases(p, cfg):
     for action in ("sns:Unsubscribe", "sns:DeleteTopic", "sns:SetTopicAttributes"):
         add(Case(action, "denied", fast_topic, home))
     add(Case("iam:CreateOpenIDConnectProvider", "denied", f"arn:aws:iam::{acct}:oidc-provider/token.actions.githubusercontent.com", g))
+    # The guardrail stacks (#17): Claude may read them, never change, delete, cancel, wedge or block them.
+    for stack in ("guardrail-godmode", "guardrail-stops", "guardrail-claude"):
+        arn = f"arn:aws:cloudformation:{home}:{acct}:stack/{stack}/0a1b2c3d-0000-4000-8000-000000000000"
+        for action in ("cloudformation:UpdateStack", "cloudformation:DeleteStack", "cloudformation:CreateChangeSet",
+                       "cloudformation:ExecuteChangeSet", "cloudformation:CancelUpdateStack",
+                       "cloudformation:ContinueUpdateRollback", "cloudformation:SetStackPolicy",
+                       "cloudformation:UpdateTerminationProtection", "cloudformation:RollbackStack",
+                       "cloudformation:SignalResource", "cloudformation:TagResource", "cloudformation:UntagResource"):
+            add(Case(action, "denied", arn, home))
+        for action in ("cloudformation:DescribeStacks", "cloudformation:DescribeStackEvents", "cloudformation:GetTemplate",
+                       "cloudformation:DetectStackDrift"):
+            add(Case(action, "allowed", arn, home))
+    for action in ("cloudformation:UpdateStack", "cloudformation:DeleteStack", "cloudformation:ExecuteChangeSet"):
+        add(Case(action, "allowed", f"arn:aws:cloudformation:{home}:{acct}:stack/build-runner/0a1b2c3d-0000-4000-8000-000000000000", home))
 
     if rg:
         key = rg["tag_key"]

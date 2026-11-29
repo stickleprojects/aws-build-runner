@@ -2,7 +2,7 @@
 """Build the IAM policies and the plain-English summary from policy.yaml.
 
   out/claude-assistant-policy.json  approved services, read-everywhere, limits   (on the user)
-  out/claude-assistant-iam.json     roles/policies/instance profiles under /claude/ (on the user)
+  out/claude-assistant-iam.json     roles/policies/instance profiles under /claude/, protected resources (on the user)
   out/claude-boundary.json          the boundary on every role Claude creates
   POLICY.md                         what all of that means, in plain English
 
@@ -176,9 +176,10 @@ def statements(p: dict) -> dict:
             })
 
     denies += resource_group_statements(p)
-    for i, item in enumerate((p.get("protected") or {}).get("resources", [])):
-        denies.append({"Sid": f"Protected{i}", "Effect": "Deny", "Action": item["actions"],
-                       "Resource": item["arn"]})
+    # On the user they go in claude-assistant-iam.json, which has room (the main policy is near IAM's 6,144 limit);
+    # both are attached to the user, so a deny in either applies. The boundary carries them too.
+    protected = [{"Sid": f"Protected{i}", "Effect": "Deny", "Action": item["actions"], "Resource": item["arn"]}
+                 for i, item in enumerate((p.get("protected") or {}).get("resources", []))]
 
     role_arn = f"arn:aws:iam::{acct}:role{path}*"
     pass_roles = {
@@ -226,8 +227,8 @@ def statements(p: dict) -> dict:
 
     return {
         "claude-assistant-policy.json": doc([allow_sydney, *allow_kms, allow_global, *see, *denies]),
-        "claude-assistant-iam.json": doc(iam),
-        "claude-boundary.json": doc([allow_sydney, *allow_kms, allow_identity_only, pass_roles, *denies]),
+        "claude-assistant-iam.json": doc([*iam, *protected]),
+        "claude-boundary.json": doc([allow_sydney, *allow_kms, allow_identity_only, pass_roles, *denies, *protected]),
     }
 
 

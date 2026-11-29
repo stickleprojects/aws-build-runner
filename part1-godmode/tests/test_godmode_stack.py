@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for the build-godmode template (#100): it's fresh, it's the bootstrap files, and the regression
+"""Offline tests for the guardrail-godmode template (#100): it's fresh, it's the bootstrap files, and the regression
 rule godmode_stack_is_the_bootstrap_files catches each way it could drift from them or widen something.
 
     python3 -I part1-godmode/tests/test_godmode_stack.py
@@ -30,13 +30,13 @@ def check(name, ok, detail=""):
     failed += 0 if ok else 1
 
 
-OUT = P1 / "out" / "stacks" / "build-godmode.yaml"
+OUT = P1 / "out" / "stacks" / "guardrail-godmode.yaml"
 TEXT = OUT.read_text()
 TPL = yaml.safe_load(TEXT)
 RES = TPL["Resources"]
-GUARD = yaml.safe_load((P1 / "out" / "stacks" / "build-guardrails.yaml").read_text())
+GUARD = yaml.safe_load((P1 / "out" / "stacks" / "guardrail-stops.yaml").read_text())
 
-check("out/stacks/build-godmode.yaml is what build-policies.py makes", TEXT == godmode_stack.render())
+check("out/stacks/guardrail-godmode.yaml is what build-policies.py makes", TEXT == godmode_stack.render())
 check("no YAML anchors or aliases", "&id" not in TEXT and "*id" not in TEXT)
 check("no placeholder left unsubstituted", "{{" not in TEXT)
 check("the rule passes on the generated templates", reg.godmode_stack_is_the_bootstrap_files() == [],
@@ -60,7 +60,7 @@ def fails_on(label, mutate, expect, guard_mutate=None):
     if guard_mutate:
         guard_mutate(g)
     with tempfile.TemporaryDirectory() as d:
-        path, gpath = Path(d) / "build-godmode.yaml", Path(d) / "build-guardrails.yaml"
+        path, gpath = Path(d) / "guardrail-godmode.yaml", Path(d) / "guardrail-stops.yaml"
         path.write_text(guardrails_stack.dump(t))
         gpath.write_text(guardrails_stack.dump(g))
         problems = reg.godmode_stack_is_the_bootstrap_files(path, gpath)
@@ -134,7 +134,21 @@ fails_on("a role missing", drop_role, "aws-build-runner-guardrails-check is miss
 fails_on("the OIDC provider accepting another audience", other_audience, "sts.amazonaws.com only")
 fails_on("a parameter with a Default (2026-11-16)", lambda t: t["Parameters"]["ClaudeUser"].update(Default="x"), "Default")
 fails_on("no Sydney-only rule", lambda t: t.pop("Rules"), "Sydney")
-fails_on("build-guardrails naming a role build-godmode doesn't make", lambda t: None, "doesn't make", rename_helper)
+fails_on("guardrail-stops naming a role guardrail-godmode doesn't make", lambda t: None, "doesn't make", rename_helper)
+
+for bad in (["build-godmode"], ["guardrail-godmode", "build-guardrails"], ["godmode"]):
+    problems = reg.guardrail_stacks_are_protected(bad)
+    check(f"rule catches a guardrail stack named outside guardrail-*: {bad}", any("must be named guardrail-*" in p for p in problems), problems)
+check("guardrail_stacks_are_protected passes on today's stacks", reg.guardrail_stacks_are_protected() == [],
+      reg.guardrail_stacks_are_protected())
+
+apply_text = (P1 / "apply.sh").read_text()
+old_order = apply_text.replace('upsert_policy claude-assistant-iam / "$pol/claude-assistant-iam.json"\n', "").replace(
+    'upsert_policy claude-assistant-policy / "$pol/claude-assistant-policy.json"\n',
+    'upsert_policy claude-assistant-policy / "$pol/claude-assistant-policy.json"\nupsert_policy claude-assistant-iam / "$pol/claude-assistant-iam.json"\n')
+check("rule catches: apply.sh writing the policy before the IAM document (#115)",
+      any("before claude-assistant-iam" in p for p in reg.protected_denies_never_lapse(old_order)), old_order[-300:])
+check("protected_denies_never_lapse passes today", reg.protected_denies_never_lapse() == [], reg.protected_denies_never_lapse())
 
 print(f"\n{'all passed' if not failed else f'{failed} failed'}")
 sys.exit(1 if failed else 0)

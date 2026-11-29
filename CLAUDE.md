@@ -63,7 +63,9 @@ Read [readme.md](readme.md) first; costs in [PRICING.md](PRICING.md).
   creates without it; for the rest (S3 buckets, schedules, VPCs…) use CloudFormation stack tags. A new group is a
   policy change. One AWS Resource Group per group, so it can all be seen in the console.
 - SSM parameters under `/build/`; secrets as SecureString. Never write secrets into this repo.
-- Infrastructure as CloudFormation stacks named `build-*`; tear down what tests create.
+- Infrastructure as CloudFormation stacks named `build-*`; tear down what tests create. The stacks that make the
+  guardrails and Claude's own access are `guardrail-*` (`guardrail-godmode`, `guardrail-stops`, `guardrail-claude`):
+  Claude can only read them (`protected` in policy.yaml), and Kieron deploys them.
 - Approved instance types: `t3.*`, `t3a.*`, `t4g.*`, `m*`/`c*` at `large`/`xlarge`. No NAT gateways.
 
 ## Editing the policy (part 1)
