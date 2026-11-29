@@ -66,9 +66,10 @@ def parse(text: str) -> dict:
             name, minimum, install = args
             if minimum != "-" and not VERSION.fullmatch(minimum):
                 raise Bad(f"{where}: minimum {minimum!r} isn't a dotted version or -")
-            how, _, what = install.partition(":")
-            if how not in ("exact", "distro", "with") or not what:
-                raise Bad(f"{where}: install {install!r} isn't exact:, distro: or with:")
+            # "-": requirement only; another list installs and pins it (agreed with spellbound3d and claude-sdlc, 2026-11-30)
+            how, _, what = ("require", "", "-") if install == "-" else install.partition(":")
+            if how not in ("exact", "distro", "with", "require") or not what:
+                raise Bad(f"{where}: install {install!r} isn't exact:, distro:, with: or -")
             if how == "exact" and (name not in EXACT_TOOLS or not VERSION.fullmatch(what)):
                 raise Bad(f"{where}: exact: is only supported for {', '.join(EXACT_TOOLS)}, with a dotted version")
             if how == "distro" and not PACKAGE.fullmatch(what):
