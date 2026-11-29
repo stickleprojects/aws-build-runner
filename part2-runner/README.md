@@ -66,7 +66,9 @@ every 5 min ──> launcher: catches missed webhooks; reaps runners > 90 min, o
 | `ami/prune-amis.sh` | Keep the newest 3 AMIs (always the current one); delete the rest and their snapshots |
 | `ci/ami-ci-role.sh` | The pipeline's AWS role (Claude creates it: `/claude/`, boundary, tagged) |
 | `ci/publish-release.sh` | Publish the current image as a GitHub Release: what changed, then IMAGE.md |
-| `stack/deploy.sh` | Deploy or update the runner (`--delete` tears it down); runs `test_lambda.py` first |
+| `stack/deploy.sh` | Deploy or update the runner (`--delete` tears it down); runs `test_lambda.py` first. The reconcile schedule starts DISABLED on a first create and keeps its live state on a rerun; only `--schedule enabled\|disabled` changes it, so two accounts never run launchers on the same labels (#106). `--artifacts-only` stops before the runner stack, for a bake in a new account; with no `/build/runner/ami-id` it refuses the runner stack |
+| `move/setup-build-runner.sh` | The runner in `build-runner` in one command (#106): copies the SSM parameters, deploys the artifacts, bakes and smoke-tests an image, deploys the runner with its schedule off, makes the pipelines' roles, copies the job records. Idempotent |
+| `move/copy_from_identity.py` | Copies the GitHub App, webhook secret and Telegram parameters, and the `/build/runner/jobs` records, from the identity account into `build-runner`. Never overwrites, never prints a value; `--check` only reports |
 | `stack/template.yaml`, `stack/artifacts.yaml` | Stack `build-runner`; stack `build-runner-artifacts` (the Lambda zip bucket) |
 | `stack/lambda/runner.py` | The webhook and the launcher (reconcile, launch with spot fallback, reap) |
 | `stack/lambda/ghapp.py` | GitHub App sign-in with the standard library only (RS256 JWT) |
