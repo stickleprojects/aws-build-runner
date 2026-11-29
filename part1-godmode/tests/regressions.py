@@ -1752,6 +1752,21 @@ def protected_denies_never_lapse(apply_text=None):
     return problems
 
 
+@rule("2026-11-29, after PR #115's apply: guardrails-check passed the run's title (workflow_run.name, which is the "
+      "run-name: \"apply: PR #115: …\") to run_audit.py as --workflow, so the audit refused it and never looked at "
+      "what the apply did in AWS. Every apply or guardrails run with a note had gone unaudited the same way.")
+def run_audit_gets_the_workflow_not_the_title(text=None):
+    import yaml
+    text = text if text is not None else (ROOT / ".github" / "workflows" / "guardrails-check.yml").read_text()
+    if "workflow_run.name" in text:
+        return ["guardrails-check.yml uses github.event.workflow_run.name, which is the run's title, not its workflow"]
+    steps = {s.get("name"): s for s in yaml.safe_load(text)["jobs"]["check"]["steps"]}
+    audit = steps.get("What the run did in AWS (CloudTrail)", {})
+    if "workflow_run.path" not in str(audit.get("env")) or '--workflow "$workflow"' not in audit.get("run", ""):
+        return ["the audit step must name the workflow from workflow_run.path (its file), as $workflow"]
+    return []
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}
