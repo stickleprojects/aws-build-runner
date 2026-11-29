@@ -9,6 +9,7 @@ spellbound3d's `make check` needs a few things from the machine. This file is ho
   package.
 
 The format was agreed with spellbound3d on 2026-11-18 (Kieron asked for it to be documented on both sides).
+Requirement-only lines and the rules for merging two lists were agreed with spellbound3d and claude-sdlc on 2026-11-30.
 spellbound3d's copy is in `tools/runner-smoke/README.md`, section "Machine requirements". **Keep the two the same.**
 A change to the format is agreed with spellbound3d first, then made in both places.
 
@@ -51,6 +52,10 @@ setup-stack's `UV_VERSION`, `uv.lock`). The image's copies of those are caches.
   - `exact:<version>`: the bake installs exactly this version from the tool's official release. **Supported: `node` (required) and `gh` (optional; added 2026-11-18 for claude-sdlc's scripts).** Each has its official release file: `node-v<version>-linux-x64.tar.xz` from nodejs.org, `gh_<version>_linux_amd64.tar.gz` from cli/cli's releases.
   - `distro:<apt package>`: the bake installs it from Ubuntu 24.04's packages, unpinned (apt pins break on Ubuntu updates).
   - `with:<tool>`: it comes with another tool line, e.g. `npx` with `node`.
+  - `-`: **requirement only** (agreed 2026-11-30 with spellbound3d and claude-sdlc). The list needs the tool at
+    `minimum` or later but doesn't install or pin it: another list does. claude-sdlc's list uses it, e.g.
+    `tool node 22 -` and `tool gh 2.46 -`, so the consumer's renovate-driven pins stay the only pins. The bake installs
+    nothing for it. `node` still needs its `exact:` line in the consumer's list.
 
 **`range`:**
 - `range` is caret ranges joined by `||` with no spaces. `^22.13.0||^24.11.0` means 22.13.0 or later within 22.x, or 24.11.0 or later within 24.x.
@@ -84,6 +89,32 @@ Both sides hold to these:
 - If a tool has a `range` line, its `exact` version is inside the range. That's tested in spellbound3d, and the bake checks it too.
 - The bake **fails** if the file is missing or unreadable, has no `node` line, or has an unknown kind. There's no fallback to a version of ours.
 - A new `exact:` tool, or a new record kind, needs our side changed first. spellbound3d tells us before merging one.
+
+## Two lists: the framework's and the consumer's
+
+claude-sdlc syncs a second list into each consumer: `.sdlc/runner-requirements.txt`, the tools its workflows and
+scripts take from the runner. It uses this format. Its first release with the file has no `exact:` pins: only
+`distro:` and requirement-only lines. The bake reads it from the same consumer checkout as the consumer's own list,
+so the image matches the framework version the consumer has synced. **Not built yet:** today the bake reads only the
+consumer's list. Reading both comes after #17.
+
+When a tool is in both lists, they merge like this (agreed 2026-11-30 by aws-build-runner, claude-sdlc and
+spellbound3d; claude-sdlc's file header and spellbound3d's README state the same rules):
+
+| Both lists have | Result |
+|---|---|
+| `distro:` packages | the union: every package from either list, each once |
+| a `minimum` each | the higher one |
+| `exact:` in one, `distro:` in the other | the `exact:` pin, if it meets both minimums; otherwise the bake fails |
+| `exact:` in both | the consumer's pin, if it meets the framework's minimum and range; otherwise the bake fails, naming both lines |
+| a `sha256` line for the same file | the same hash, or the bake fails |
+| `range` lines | the installed version must be inside both |
+
+After merging, the bake fails if a tool's merged minimum isn't met by anything that installs it: for example
+`tool node 22 -` in the framework's list with no `exact:` node in the consumer's.
+
+The rule in "Adding a tool" applies to the framework's list too: it tells us before a release adds a tool or an
+`exact:` pin, so we can bake ahead of it.
 
 ## How a change flows
 

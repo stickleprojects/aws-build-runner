@@ -103,6 +103,16 @@ check("gh with the wrong release file fails",
 check("gh below its minimum fails", "minimum" in (bad(GOOD + f"tool gh 2.200 exact:2.103.3\nsha256 gh gh_2.103.3_linux_amd64.tar.gz {GH}\n") or ""))
 check("another exact: tool is still refused", bad(GOOD + "tool jq - exact:1.7.1\n") is not None)
 
+# Requirement-only lines (format change agreed 2026-11-30 with spellbound3d and claude-sdlc): "-" installs nothing.
+req = mr.parse(GOOD + "tool gh 2.46 -\ntool bash 4.4 -\n")
+check("a requirement-only line parses and installs nothing",
+      req["APT_PACKAGES"] == mr.parse(GOOD)["APT_PACKAGES"] and "GH_VERSION" not in req, req)
+check("node still needs its exact: line (a requirement-only node fails)",
+      bad(swap("tool node 22.13 exact:22.23.5", "tool node 22.13 -")) is not None)
+check("with: may name a requirement-only tool", bad(GOOD + "tool gh 2.46 -\ntool ghx - with:gh\n") is None)
+check("a requirement-only line still needs a valid minimum", bad(GOOD + "tool gh two -\n") is not None)
+check("\"-:\" is not requirement-only", bad(GOOD + "tool gh 2.46 -:x\n") is not None)
+
 # The CLI prints shell assignments that eval safely; a missing file exits 1.
 with tempfile.TemporaryDirectory() as d:
     f = Path(d) / "machine-requirements.txt"
