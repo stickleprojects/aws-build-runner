@@ -125,22 +125,30 @@ The management account itself isn't bound by any SCP. That's why the framework k
 
 ## Lifecycle
 
-There are four commands. Only `init` needs management-account admin, and it's run once.
+There are five commands. Only `init` needs management-account admin, and it's run once.
+
+**Infrastructure and images are separate commands** (Kieron, 2026-11-30), so the user can see where the time goes.
+`add` builds only the account and its infrastructure, in minutes. `image` bakes and smoke-tests a machine image, the
+slow part, and can be rerun alone, for example after a flaky check, without touching the infrastructure. Each command
+prints how long each of its steps took, and a total.
 
 ```mermaid
 flowchart LR
   init["<b>init</b><br/>once, by an admin in management:<br/>OU, SCP, vendor role, admin account"]
   add["<b>add</b><br/>vendor role creates the account in the OU;<br/>StackSets baseline, then the workload"]
+  img["<b>image</b><br/>bake a machine image, smoke-test it,<br/>make it current if it passes"]
   del["<b>delete</b><br/>empties the account, backs up history,<br/>then closes it or parks it"]
   un["<b>uninstall</b><br/>delete every environment, close the<br/>admin account, delete stack framework-org"]
-  init --> add --> del --> un
+  init --> add --> img --> del --> un
+  img -. "rerun alone: a new image, the infrastructure untouched" .-> img
   del -. "rebuild often: delete --keep-account, then add into the emptied account" .-> add
 ```
 
 | Command | Example | Runs as | Takes about |
 | --- | --- | --- | --- |
 | `init` | `build-machine init` (asks for region, allowed services, island budget, alert email) | an admin in the management account, once | minutes; it's today's CloudShell step |
-| `add` | `build-machine add --environment spellboundrunners --daily-budget 10` | the framework admin role | today's `setup-build-runner.sh`: about 30 minutes, most of it the image bake |
+| `add` | `build-machine add --environment spellboundrunners --daily-budget 10` | the framework admin role | about 5 minutes: the account, the baseline, the runner's stacks and roles, with no image yet |
+| `image` | `build-machine image --environment spellboundrunners` | the framework admin role | about 15–30 minutes: the bake 10–15, the smoke test 5–15 (measured 2026-11-29 and 11-30) |
 | `delete` | `build-machine delete --environment spellboundrunners [--keep-account]` | the framework admin role | minutes. It warns first and backs up anything marked to keep. |
 | `uninstall` | `build-machine uninstall` | the framework admin, then an admin for the last step in management | minutes, plus AWS's 90-day suspension for closed accounts |
 
