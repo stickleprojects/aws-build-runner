@@ -170,6 +170,12 @@ jobs:
       - name: Runner curfew tests (offline)
         run: python3 -I part2-runner/stack/test_curfew.py
 
+      - name: Runner deploy schedule tests (offline)
+        run: python3 -I part2-runner/stack/test_deploy_schedule.py
+
+      - name: Copy from the identity account tests (offline)
+        run: python3 -I part2-runner/move/test_copy_from_identity.py
+
       - name: Per-job usage record tests (offline)
         run: python3 -I part2-runner/ami/test_job_usage.py
 

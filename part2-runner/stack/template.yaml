@@ -30,6 +30,12 @@ Parameters:
   Curfew:
     Type: String
     Description: 'Nightly quiet hours, JSON {"start": "22:00", "end": "07:00", "tz": "Australia/Sydney"} (lambda/curfew.py)'
+  ScheduleState:
+    Type: String
+    AllowedValues: [ENABLED, DISABLED]
+    Description: >-
+      The 5-minute reconcile schedule. DISABLED in an account that isn't the live one yet (#106): two launchers on
+      the same labels would give one job two runners. deploy.sh keeps the live state unless told otherwise.
 
 Resources:
   # ------------------------------------------------------------------ runner instances
@@ -373,6 +379,7 @@ Resources:
       Name: build-runner-reconcile
       Description: "Every 5 min: launch for queued jobs a webhook missed; reap old and idle runners"
       ScheduleExpression: rate(5 minutes)
+      State: !Ref ScheduleState
       FlexibleTimeWindow: {Mode: "OFF"}
       Target:
         Arn: !GetAtt Launcher.Arn

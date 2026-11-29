@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # Deploys the runner (stack build-runner) as Claude's IAM user. Idempotent: run it again after any change.
 #
-#   part2-runner/stack/deploy.sh            deploy or update
-#   part2-runner/stack/deploy.sh --delete   tear both stacks down (the webhook secret stays in SSM)
+#   part2-runner/stack/deploy.sh                        deploy or update; the schedule keeps its live state
+#   part2-runner/stack/deploy.sh --schedule enabled     ...and turn the 5-minute reconcile schedule on (or disabled)
+#   part2-runner/stack/deploy.sh --artifacts-only       steps 0-1 only: what a bake needs before there's an AMI
+#   part2-runner/stack/deploy.sh --delete               tear both stacks down (the webhook secret stays in SSM)
+#
+# The schedule (#106): a first create starts it DISABLED, and a rerun keeps whatever is live, so only an explicit
+# --schedule enabled starts a launcher. Two launchers on the same labels would give one job two runners; the
+# cut-over (#107) disables one account's before enabling the other's.
 #
 #   0. role and instance profile build-runner-instance (runner-role.sh; CloudFormation can't tag profiles)
 #   1. stack build-runner-artifacts: a private bucket for the Lambda zip
@@ -19,8 +25,21 @@ cd "$(dirname "$0")"
 export AWS_REGION=ap-southeast-2
 GROUP=build-runner
 SECRET=/build/github/webhook-secret
+SCHEDULE_NAME=build-runner-reconcile
 
-if [[ "${1:-}" == --delete ]]; then
+mode=deploy schedule=""
+while (( $# )); do
+  case "$1" in
+    --delete) mode=delete ;;
+    --artifacts-only) mode=artifacts ;;
+    --schedule) case "${2:-}" in enabled) schedule=ENABLED ;; disabled) schedule=DISABLED ;;
+                  *) echo "--schedule takes enabled or disabled" >&2; exit 1 ;; esac; shift ;;
+    *) echo "usage: $0 [--schedule enabled|disabled] [--artifacts-only] [--delete]" >&2; exit 1 ;;
+  esac
+  shift
+done
+
+if [[ "$mode" == delete ]]; then
   bucket="$(aws cloudformation describe-stacks --stack-name build-runner-artifacts \
     --query "Stacks[0].Outputs[?OutputKey=='Bucket'].OutputValue" --output text 2>/dev/null || true)"
   aws cloudformation delete-stack --stack-name build-runner
@@ -42,6 +61,7 @@ aws cloudformation deploy --stack-name build-runner-artifacts --template-file ar
   --tags "resource-group=${GROUP}" --no-fail-on-empty-changeset
 bucket="$(aws cloudformation describe-stacks --stack-name build-runner-artifacts \
   --query "Stacks[0].Outputs[?OutputKey=='Bucket'].OutputValue" --output text)"
+if [[ "$mode" == artifacts ]]; then echo "artifacts only: done"; exit 0; fi
 
 echo "== 2. webhook secret"
 if aws ssm get-parameter --name "$SECRET" --query Parameter.Name --output text >/dev/null 2>&1; then
@@ -74,6 +94,23 @@ rm -f "$zip"
 echo "s3://…/${key}"
 
 echo "== 4. stack build-runner"
+# The launch template reads the image from SSM, so there must be one that passed its smoke test.
+aws ssm get-parameter --name /build/runner/ami-id --query Parameter.Value --output text >/dev/null 2>&1 \
+  || { echo "No /build/runner/ami-id yet: run part2-runner/ami/bake.sh, then part2-runner/ami/smoke-test.sh, then this again." >&2; exit 1; }
+if [[ -z "$schedule" ]]; then
+  # DISABLED only when there's no schedule at all (a first create). Any other failure stops here: guessing
+  # DISABLED would turn off the live launcher, and guessing ENABLED could start a second one.
+  if out="$(aws scheduler get-schedule --name "$SCHEDULE_NAME" --query State --output text 2>&1)"; then
+    schedule="$out"
+  elif grep -q ResourceNotFoundException <<<"$out"; then
+    schedule=DISABLED
+    echo "no schedule yet: it starts DISABLED; the cut-over (#107) runs this with --schedule enabled"
+  else
+    echo "Couldn't read schedule ${SCHEDULE_NAME}, so not deploying: ${out}" >&2; exit 1
+  fi
+  [[ "$schedule" == ENABLED || "$schedule" == DISABLED ]] || { echo "Unexpected schedule state: ${schedule}" >&2; exit 1; }
+fi
+echo "schedule ${SCHEDULE_NAME}: ${schedule}"
 # Every other parameter, always, from config.json: cloudformation deploy keeps a parameter's previous
 # value when it isn't passed, so a setting changed only in the template never reached the stack (2026-11-16).
 mapfile -t settings < <(jq -r 'to_entries[] | "\(.key)=\(.value | if type == "string" then . else tojson end)"' config.json)
@@ -94,7 +131,7 @@ PY
 )"
 aws cloudformation deploy --stack-name build-runner --template-file template.yaml \
   --capabilities CAPABILITY_NAMED_IAM --tags "resource-group=${GROUP}" --no-fail-on-empty-changeset \
-  --parameter-overrides "CodeBucket=${bucket}" "CodeKey=${key}" "VpcId=${vpc}" "Subnets=${subnets}" "Boundary=${boundary}" "${settings[@]}"
+  --parameter-overrides "CodeBucket=${bucket}" "CodeKey=${key}" "VpcId=${vpc}" "Subnets=${subnets}" "Boundary=${boundary}" "ScheduleState=${schedule}" "${settings[@]}"
 
 echo "== 5. webhook URL"
 aws cloudformation describe-stacks --stack-name build-runner \
