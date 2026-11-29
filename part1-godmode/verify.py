@@ -3,6 +3,7 @@
 
   verify.py           the live policies: Claude's IAM user as attached, and the live boundary
   verify.py --local   the drafts in out/ (run build-policies.py first): test a change before godmode
+  verify.py --offline --stack out/stacks/guardrail-claude.yaml   the documents the guardrail-claude stack deploys (#101)
 
 Two principals are tested:
   user  Claude's IAM user (AWS_CLAUDE_USER; account AWS_ACCOUNT_ID: see config.py)
@@ -457,18 +458,44 @@ def offline_decision(identity_docs, boundary_doc, case):
     return _evaluate([boundary_doc], case.action, case.resource, ctx)
 
 
+def stack_documents(template):
+    """{"<ManagedPolicyName>.json": document text} from a guardrail-claude template, with each Fn::Sub turned back
+    into the out/ form ({{ACCOUNT_ID}}), so config.render fills it in as it does out/*.json."""
+    def unsub(node):
+        if isinstance(node, dict):
+            if set(node) == {"Fn::Sub"} and isinstance(node["Fn::Sub"], str):
+                return node["Fn::Sub"].replace("${AWS::AccountId}", "{{ACCOUNT_ID}}")
+            return {k: unsub(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [unsub(x) for x in node]
+        return node
+    res = yaml.safe_load(template.read_text())["Resources"]
+    return {r["Properties"]["ManagedPolicyName"] + ".json": json.dumps(unsub(r["Properties"]["PolicyDocument"]))
+            for r in res.values() if r["Type"] == "AWS::IAM::ManagedPolicy"}
+
+
 def main():
     ap = argparse.ArgumentParser()
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--local", action="store_true", help="simulate the drafts in out/ instead of the live policies")
     mode.add_argument("--offline", action="store_true", help="evaluate the drafts in out/ locally, without AWS (approximate)")
+    ap.add_argument("--stack", metavar="TEMPLATE",
+                    help="with --offline or --local: take the documents from this guardrail-claude template "
+                         "(out/stacks/guardrail-claude.yaml) instead of out/*.json, to check what the stack deploys")
     args = ap.parse_args()
+    if args.stack and not (args.offline or args.local):
+        ap.error("--stack needs --offline or --local")
     p = yaml.safe_load((HERE / "policy.yaml").read_text())
     cfg = config.settings(dummy=args.offline)   # offline needs no real account
     acct = cfg["AWS_ACCOUNT_ID"]
     boundary_arn = f"arn:aws:iam::{acct}:policy/{p['iam']['boundary']}"
     cases = build_cases(p, cfg)
-    rendered = lambda n: config.render((HERE / "out" / n).read_text(), cfg)  # noqa: E731
+    texts = stack_documents(Path(args.stack)) if args.stack else {}
+    rendered = lambda n: config.render(texts.get(n) or (HERE / "out" / n).read_text(), cfg)  # noqa: E731
+    if args.stack:
+        missing = {"claude-assistant-policy.json", "claude-assistant-iam.json", "claude-boundary.json"} - set(texts)
+        if missing:
+            raise SystemExit(f"{args.stack}: no managed policy for {sorted(missing)}")
 
     if args.offline:
         out = HERE / "out"
@@ -507,6 +534,7 @@ def main():
             print(f"{'ok  ' if ok else 'FAIL'} {who:4} {want:7} {c.action} [{c.region}] {ctx}"
                   + ("" if ok else f"  <- got {got}") + note)
     where = "offline evaluator, drafts" if args.offline else "simulator, local drafts" if args.local else "simulator, live policies"
+    where += f", documents from {Path(args.stack).name}" if args.stack else ""
     print(f"\n{len(cases) * len(sources)} checks ({where}), {failures} failed"
           + (f", {org_notes} blocked by the organization instead" if org_notes else ""))
     return 1 if failures else 0

@@ -125,6 +125,9 @@ jobs:
       - name: Godmode stack tests (offline)
         run: python3 -I part1-godmode/tests/test_godmode_stack.py
 
+      - name: Claude stack tests (offline)
+        run: python3 -I part1-godmode/tests/test_claude_stack.py
+
       - name: Guardrails stack tests (offline)
         run: python3 -I part1-godmode/tests/test_guardrails_stack.py
 
@@ -189,6 +192,11 @@ jobs:
         run: |
           set -o pipefail
           python3 -I part1-godmode/verify.py --offline | tee "$RUNNER_TEMP/verify.txt" | grep -E '^FAIL|checks'
+
+      - name: Allow/deny checks on what the guardrail-claude stack deploys (offline)
+        run: |
+          set -o pipefail
+          python3 -I part1-godmode/verify.py --offline --stack part1-godmode/out/stacks/guardrail-claude.yaml | grep -E '^FAIL|checks'
 
       - name: Package the checked policies
         id: package
