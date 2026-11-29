@@ -1474,16 +1474,16 @@ def every_aws_writer_checks_the_account():
     return problems
 
 
-GUARDRAILS_STACK = P1 / "out" / "stacks" / "build-guardrails.yaml"
-# What build-guardrails may contain: nothing that creates or widens an identity (#99). The roles, budget-stop and the
-# boundary are build-godmode's, deployed only from CloudShell.
+GUARDRAILS_STACK = P1 / "out" / "stacks" / "guardrail-stops.yaml"
+# What guardrail-stops may contain: nothing that creates or widens an identity (#99). The roles, budget-stop and the
+# boundary are guardrail-godmode's, deployed only from CloudShell.
 GUARDRAILS_STACK_TYPES = {
     "AWS::Budgets::Budget", "AWS::Budgets::BudgetsAction", "AWS::IAM::RolePolicy", "AWS::Logs::LogGroup",
     "AWS::Lambda::Function", "AWS::Lambda::Permission", "AWS::SNS::Topic", "AWS::SNS::TopicPolicy",
     "AWS::SNS::Subscription", "AWS::CloudWatch::Alarm", "AWS::CE::AnomalyMonitor", "AWS::CE::AnomalySubscription"}
 
 
-@rule("2026-11-29 (#99): bootstrap-budget-stop.sh becomes the stack build-guardrails. Each of the script's past "
+@rule("2026-11-29 (#99): bootstrap-budget-stop.sh becomes the stack guardrail-stops. Each of the script's past "
       "mistakes must stay fixed in the template: the budget counting what would be billed (2026-11-16), its limit from "
       "policy.yaml (2026-11-17), the usage budget alerting only (2026-11-26), the automatic stop reaching the kill "
       "switch, the fast-stop alarms and kill-switch flags (#30), its reserved executions (#30 fix 6), Sydney only "
@@ -1502,7 +1502,7 @@ def guardrails_stack_keeps_the_scripts_fixes(path=None):
         by_type.setdefault(r["Type"], {})[name] = r.get("Properties", {})
     problems = []
     for kind in sorted(set(by_type) - GUARDRAILS_STACK_TYPES):
-        problems.append(f"{path.name}: has {kind}, which build-guardrails may not create (only build-godmode, from CloudShell)")
+        problems.append(f"{path.name}: has {kind}, which guardrail-stops may not create (only guardrail-godmode, from CloudShell)")
     budgets = {p["Budget"]["BudgetName"]: (n, p) for n, p in by_type.get("AWS::Budgets::Budget", {}).items()}
     if "guardrail-monthly" not in budgets or "guardrail-monthly-usage" not in budgets:
         return problems + [f"{path.name}: needs both budgets guardrail-monthly and guardrail-monthly-usage"]
@@ -1587,6 +1587,168 @@ def guardrails_stack_keeps_the_scripts_fixes(path=None):
         keys = tags.keys() if isinstance(tags, dict) else [x.get("Key") for x in tags]
         if "resource-group" in keys:
             problems.append(f"{name} is tagged resource-group: the kill switch would throttle or delete a guardrail")
+    return problems
+
+
+GODMODE_STACK = P1 / "out" / "stacks" / "guardrail-godmode.yaml"
+# role or policy name -> the bootstrap files its documents must be (trust, inline policy) or (policy document,)
+GODMODE_DOCS = {
+    "aws-build-runner-apply": ("apply-role-trust.json", "apply-role-policy.json"),
+    "aws-build-runner-guardrails-check": ("guardrails-check-role-trust.json", "guardrails-check-role-policy.json"),
+    "aws-build-runner-guardrails": ("guardrails-role-trust.json", "guardrails-role-policy.json"),
+    "budget-action-runner": ("budget-action-runner-trust.json", None),
+    "budget-kill-switch": ("budget-kill-switch-trust.json", None),
+    "guardrail-roles-boundary": ("guardrail-roles-boundary.json",),
+    "budget-stop": ("budget-stop-policy.json",),
+}
+
+
+def unsub(node):
+    """A template document back in the bootstrap files' form: Fn::Sub strings with {{ACCOUNT_ID}}, {{CLAUDE_USER}}."""
+    if isinstance(node, dict):
+        if set(node) == {"Fn::Sub"} and isinstance(node["Fn::Sub"], str):
+            return node["Fn::Sub"].replace("${AWS::AccountId}", "{{ACCOUNT_ID}}").replace("${ClaudeUser}", "{{CLAUDE_USER}}")
+        return {k: unsub(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [unsub(x) for x in node]
+    return node
+
+
+@rule("2026-11-29 (#100): bootstrap-github-apply.sh becomes the stack guardrail-godmode. Its documents must stay exactly "
+      "the bootstrap/*.json files, which the escalation and trust rules check (2026-11-16 trust on main only; "
+      "2026-11-27 pipeline roles that could widen themselves). The helper roles keep the boundary and get no policy "
+      "here; nothing else (users, keys, groups) may appear; and guardrail-stops must find what it names.")
+def godmode_stack_is_the_bootstrap_files(path=None, guardrails=None):
+    import yaml
+    path, guardrails = Path(path or GODMODE_STACK), Path(guardrails or GUARDRAILS_STACK)
+    if not path.exists():
+        return [f"{path.name} is missing: run build-policies.py"]
+    tpl = yaml.safe_load(path.read_text())
+    res = tpl.get("Resources", {})
+    problems = []
+    allowed = {"AWS::IAM::OIDCProvider", "AWS::IAM::Role", "AWS::IAM::ManagedPolicy"}
+    for name, r in res.items():
+        if r["Type"] not in allowed:
+            problems.append(f"{path.name}: {name} is {r['Type']}; guardrail-godmode holds only the OIDC provider, roles and policies")
+    seen = set()
+    for logical, r in res.items():
+        p = r.get("Properties", {})
+        if r["Type"] == "AWS::IAM::OIDCProvider":
+            if p.get("Url") != "https://token.actions.githubusercontent.com" or p.get("ClientIdList") != ["sts.amazonaws.com"]:
+                problems.append(f"{logical}: the OIDC provider must be GitHub's, for sts.amazonaws.com only")
+            continue
+        name = p.get("RoleName") or p.get("ManagedPolicyName")
+        files = GODMODE_DOCS.get(name)
+        if not files:
+            problems.append(f"{logical}: {name} isn't one of guardrail-godmode's known roles and policies")
+            continue
+        seen.add(name)
+        def same(doc, file):
+            want = json.loads((P1 / "bootstrap" / file).read_text())
+            if unsub(doc) != want:
+                problems.append(f"{logical}: its document isn't bootstrap/{file}")
+        if r["Type"] == "AWS::IAM::ManagedPolicy":
+            same(p.get("PolicyDocument"), files[0])
+            if p.get("Path") != "/guardrails/":
+                problems.append(f"{logical}: policy {name} must be under /guardrails/")
+            continue
+        same(p.get("AssumeRolePolicyDocument"), files[0])
+        if p.get("ManagedPolicyArns"):
+            problems.append(f"{logical}: role {name} has managed policies attached")
+        if files[1] is None:   # a helper role: the boundary, no policies (guardrail-stops adds them)
+            if p.get("PermissionsBoundary") != {"Ref": "GuardrailRolesBoundary"}:
+                problems.append(f"{logical}: helper role {name} without the boundary guardrail-roles-boundary")
+            if p.get("Policies"):
+                problems.append(f"{logical}: helper role {name} has policies here; guardrail-stops sets them, under the boundary")
+            if p.get("Path") != "/guardrails/":
+                problems.append(f"{logical}: helper role {name} must be under /guardrails/")
+        else:
+            pols = p.get("Policies") or []
+            if len(pols) != 1:
+                problems.append(f"{logical}: role {name} needs exactly one inline policy")
+            for pol in pols:
+                same(pol.get("PolicyDocument"), files[1])
+            if p.get("Path") != "/godmode/" or p.get("MaxSessionDuration", 3600) > 3600:
+                problems.append(f"{logical}: role {name} must be under /godmode/ with sessions of at most an hour")
+    for name in sorted(set(GODMODE_DOCS) - seen):
+        problems.append(f"{path.name}: {name} is missing")
+    for name, p in tpl.get("Parameters", {}).items():
+        if "Default" in p:
+            problems.append(f"{path.name}: parameter {name} has a Default (deploys must pass every parameter)")
+    if '"ap-southeast-2"' not in json.dumps(tpl.get("Rules", {})):
+        problems.append(f"{path.name} has no rule keeping it in Sydney")
+    for name, r in res.items():
+        tags = (r.get("Properties") or {}).get("Tags") or []
+        if "resource-group" in [x.get("Key") for x in tags]:
+            problems.append(f"{name} is tagged resource-group: the kill switch acts on tagged things")
+    if guardrails.exists():
+        g = yaml.safe_load(guardrails.read_text())
+        helpers = {r["Properties"]["RoleName"] for r in res.values()
+                   if r["Type"] == "AWS::IAM::Role" and r["Properties"].get("Path") == "/guardrails/"}
+        for logical, r in g.get("Resources", {}).items():
+            if r["Type"] == "AWS::IAM::RolePolicy" and r["Properties"]["RoleName"] not in helpers:
+                problems.append(f"guardrail-stops {logical} names role {r['Properties']['RoleName']}, which guardrail-godmode doesn't make")
+        if "role/guardrails/budget-action-runner" not in json.dumps(g) or "policy/guardrails/budget-stop" not in json.dumps(g):
+            problems.append("guardrail-stops no longer names guardrails/budget-action-runner and guardrails/budget-stop")
+    return problems
+
+
+@rule("2026-11-29 (Kieron, #115): the guardrail stacks were named build-godmode and build-guardrails, like the stacks "
+      "Claude deploys, and Claude's allow-list grants cloudformation:* on every stack. Claude couldn't widen anything "
+      "through them, but it could delete, cancel, wedge or block them. They're guardrail-*, which Claude can only read.")
+def guardrail_stacks_are_protected(stacks=None):
+    import yaml
+    problems = []
+    names = stacks
+    if names is None:
+        sys.path.insert(0, str(P1))
+        import godmode_stack
+        import guardrails_stack
+        names = [godmode_stack.STACK, guardrails_stack.STACK]
+    for name in names:
+        if not name.startswith("guardrail-"):
+            problems.append(f"stack {name}: a guardrail stack must be named guardrail-*, which Claude may only read")
+    out = sorted(p.stem for p in (P1 / "out" / "stacks").glob("*.yaml"))
+    for stem in out:
+        if not stem.startswith("guardrail-"):
+            problems.append(f"out/stacks/{stem}.yaml: generated stacks are guardrail stacks, so guardrail-*")
+    prot = yaml.safe_load((P1 / "policy.yaml").read_text()).get("protected", {}).get("resources", [])
+    entry = [r for r in prot if r.get("arn") == "arn:aws:cloudformation:*:{{ACCOUNT_ID}}:stack/guardrail-*"]
+    if not entry:
+        problems.append("policy.yaml protected doesn't cover the stacks stack/guardrail-*")
+    else:
+        acts = set(entry[0]["actions"])
+        for need in ("cloudformation:Update*", "cloudformation:Delete*", "cloudformation:Execute*", "cloudformation:Cancel*",
+                     "cloudformation:Continue*", "cloudformation:Set*", "cloudformation:Rollback*"):
+            if need not in acts:
+                problems.append(f"protected guardrail stacks: {need} isn't denied")
+        if any(a.startswith(("cloudformation:Describe", "cloudformation:List", "cloudformation:Get")) or a == "cloudformation:*"
+               for a in acts):
+            problems.append("protected guardrail stacks: Claude must still be able to read them")
+    return problems
+
+
+@rule("2026-11-29 (#115): the protected-resource denies moved from claude-assistant-policy to claude-assistant-iam. "
+      "apply.sh wrote claude-assistant-policy first, so for a few seconds Claude's user would have had neither copy, "
+      "and could have touched the kill switch, the fast-stop alarms or the guardrail stacks.")
+def protected_denies_never_lapse(apply_text=None):
+    import yaml
+    text = apply_text if apply_text is not None else (P1 / "apply.sh").read_text()
+    problems = []
+    a = text.find("upsert_policy claude-assistant-iam ")
+    b = text.find("upsert_policy claude-assistant-policy ")
+    if a < 0 or b < 0:
+        return ["apply.sh doesn't write both claude-assistant-iam and claude-assistant-policy"]
+    if a > b:
+        problems.append("apply.sh writes claude-assistant-policy before claude-assistant-iam, which holds the protected denies")
+    # A rollback goes the other way (old claude-assistant-policy holds them), so it restores that one first.
+    if "for name in claude-assistant-policy claude-assistant-iam " not in (P1 / "rollback.sh").read_text():
+        problems.append("rollback.sh must restore claude-assistant-policy before claude-assistant-iam")
+    iam = json.loads((P1 / "out" / "claude-assistant-iam.json").read_text())
+    n = len(yaml.safe_load((P1 / "policy.yaml").read_text())["protected"]["resources"])
+    have = {s["Sid"] for s in iam["Statement"] if s["Effect"] == "Deny" and s["Sid"].startswith("Protected")}
+    if have != {f"Protected{i}" for i in range(n)}:
+        problems.append(f"out/claude-assistant-iam.json doesn't carry every protected deny: {sorted(have)}")
     return problems
 
 

@@ -348,6 +348,25 @@
         "cloudwatch:UntagResource"
       ],
       "Resource": "arn:aws:cloudwatch:*:{{ACCOUNT_ID}}:alarm:guardrail-*"
+    },
+    {
+      "Sid": "Protected2",
+      "Effect": "Deny",
+      "Action": [
+        "cloudformation:Create*",
+        "cloudformation:Update*",
+        "cloudformation:Delete*",
+        "cloudformation:Execute*",
+        "cloudformation:Cancel*",
+        "cloudformation:Continue*",
+        "cloudformation:Rollback*",
+        "cloudformation:Set*",
+        "cloudformation:Signal*",
+        "cloudformation:Import*",
+        "cloudformation:Tag*",
+        "cloudformation:Untag*"
+      ],
+      "Resource": "arn:aws:cloudformation:*:{{ACCOUNT_ID}}:stack/guardrail-*"
     }
   ]
 }

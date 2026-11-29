@@ -2,7 +2,7 @@
 """Build the IAM policies and the plain-English summary from policy.yaml.
 
   out/claude-assistant-policy.json  approved services, read-everywhere, limits   (on the user)
-  out/claude-assistant-iam.json     roles/policies/instance profiles under /claude/ (on the user)
+  out/claude-assistant-iam.json     roles/policies/instance profiles under /claude/, protected resources (on the user)
   out/claude-boundary.json          the boundary on every role Claude creates
   POLICY.md                         what all of that means, in plain English
 
@@ -27,7 +27,10 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # python3 -I leaves this folder off sys.path
+import godmode_stack  # noqa: E402
 import guardrails_stack  # noqa: E402
+
+STACKS = (godmode_stack, guardrails_stack)  # each writes out/stacks/<STACK>.yaml
 MAX_POLICY_CHARS = 6144
 
 
@@ -173,9 +176,10 @@ def statements(p: dict) -> dict:
             })
 
     denies += resource_group_statements(p)
-    for i, item in enumerate((p.get("protected") or {}).get("resources", [])):
-        denies.append({"Sid": f"Protected{i}", "Effect": "Deny", "Action": item["actions"],
-                       "Resource": item["arn"]})
+    # On the user they go in claude-assistant-iam.json, which has room (the main policy is near IAM's 6,144 limit);
+    # both are attached to the user, so a deny in either applies. The boundary carries them too.
+    protected = [{"Sid": f"Protected{i}", "Effect": "Deny", "Action": item["actions"], "Resource": item["arn"]}
+                 for i, item in enumerate((p.get("protected") or {}).get("resources", []))]
 
     role_arn = f"arn:aws:iam::{acct}:role{path}*"
     pass_roles = {
@@ -223,8 +227,8 @@ def statements(p: dict) -> dict:
 
     return {
         "claude-assistant-policy.json": doc([allow_sydney, *allow_kms, allow_global, *see, *denies]),
-        "claude-assistant-iam.json": doc(iam),
-        "claude-boundary.json": doc([allow_sydney, *allow_kms, allow_identity_only, pass_roles, *denies]),
+        "claude-assistant-iam.json": doc([*iam, *protected]),
+        "claude-boundary.json": doc([allow_sydney, *allow_kms, allow_identity_only, pass_roles, *denies, *protected]),
     }
 
 
@@ -467,17 +471,17 @@ def main() -> int:
     too_big = [n for n, s in sizes.items() if s > MAX_POLICY_CHARS]
     text = summary(p, pending, sizes)
 
-    stack = guardrails_stack.render(p)
-    stack_path = HERE / "out" / "stacks" / f"{guardrails_stack.STACK}.yaml"
+    stacks = {HERE / "out" / "stacks" / f"{m.STACK}.yaml": m.render(p) for m in STACKS}
 
     if args.check:
         current = (HERE / "POLICY.md").read_text() if (HERE / "POLICY.md").exists() else ""
         if current != text:
             print("POLICY.md is out of date: run build-policies.py (with --draft if anything is pending)")
             return 1
-        if not stack_path.exists() or stack_path.read_text() != stack:
-            print(f"out/stacks/{stack_path.name} is out of date: run build-policies.py")
-            return 1
+        for stack_path, stack in stacks.items():
+            if not stack_path.exists() or stack_path.read_text() != stack:
+                print(f"out/stacks/{stack_path.name} is out of date: run build-policies.py")
+                return 1
         print("POLICY.md is up to date")
         return 1 if too_big else 0
 
@@ -486,9 +490,10 @@ def main() -> int:
     for name, d in docs.items():
         (out / name).write_text(json.dumps(d, indent=2) + "\n")
     (HERE / "POLICY.md").write_text(text)
-    stack_path.parent.mkdir(exist_ok=True)
-    stack_path.write_text(stack)
-    print(f"out/stacks/{stack_path.name} written")
+    for stack_path, stack in stacks.items():
+        stack_path.parent.mkdir(exist_ok=True)
+        stack_path.write_text(stack)
+        print(f"out/stacks/{stack_path.name} written")
     for name, size in sizes.items():
         print(f"{name:32} {size:5} / {MAX_POLICY_CHARS} chars  {'TOO BIG' if size > MAX_POLICY_CHARS else 'ok'}")
     print(f"POLICY.md written{' (DRAFT: ' + str(len(pending)) + ' pending)' if pending else ''}")
