@@ -96,6 +96,7 @@ Commands for drafting: `python3 -I build-policies.py --draft`, `./verify.py --of
 | [bootstrap-build-runner-account.sh](bootstrap-build-runner-account.sh) | **Godmode, management account, once (#103).** Creates the member account `build-runner` with no root credentials (centralized root access first), puts it in OU `spend-capped`, audits its root user, checks the region lock applies, and requests the Lambda limit of 1,000. Idempotent |
 | [deploy-guardrail-stacks.sh](deploy-guardrail-stacks.sh), [stack_documents.py](stack_documents.py) | **Godmode, management account CloudShell (#104).** Deploys the three guardrail stacks into `build-runner` through `OrganizationAccountAccessRole`. It refuses unless the checkout is `origin/main`, clean and fresh. Access Analyzer validates every IAM document first (`stack_documents.py` fills them in for the account), and each stack gets termination protection. `StopRoles` is the `budget_stop` roles that exist, and the kill switch reserves 2 executions once Lambda leaves 100 unreserved. Idempotent: rerun after a stack change, or after #106 so the stop covers the runner's roles. Tested offline by `tests/test_deploy_guardrail_stacks.py` |
 | [make-claude-access-key.sh](make-claude-access-key.sh) | **Godmode, management account CloudShell (#105).** The access key for Claude's user in `build-runner`, the one secret no stack holds. Only for the user `guardrail-claude` made, and only when it has no key, so a rerun never makes a second; with one there it lists them, and `--delete ID` removes one. Prints the key once, for `aws configure --profile build-runner` on the laptop; writes no file. Tested offline by `tests/test_make_claude_access_key.py` |
+| [setup-build-runner-admin.sh](setup-build-runner-admin.sh), [teardown-build-runner-admin.sh](teardown-build-runner-admin.sh) | **Admin, management account CloudShell (#121).** Setup is the one CloudShell command for build-runner: it runs the three scripts above in order and stops at the first that fails. Teardown, for the rebuild test, deletes Claude's access key and then the three guardrail stacks in reverse order; it refuses while a runner stack remains, and changes nothing without `--delete-guardrails`. Tested offline by `tests/test_setup_build_runner_admin.py` and `tests/test_teardown_build_runner_admin.py` |
 | [bootstrap-github-apply.sh](bootstrap-github-apply.sh), [bootstrap/](bootstrap/) | **Godmode, once.** GitHub OIDC provider plus the role `godmode/aws-build-runner-apply` that the **apply** workflow uses, with only these scripts' permissions |
 | [CHECKLIST.md](CHECKLIST.md) | The first godmode session, step by step |
 | [../.github/workflows/policy.yml](../.github/workflows/policy.yml) | CI: generate, check, store the artifact, report the applied state. Never touches AWS |
@@ -108,12 +109,16 @@ One command per step, each idempotent, so the account can be rebuilt from nothin
 
 | # | Where | Command |
 |---|---|---|
-| 1 | CloudShell, management account | `export AWS_ALERT_EMAIL=…; cd ~/aws-build-runner && git pull && part1-godmode/bootstrap-build-runner-account.sh`, then give Claude the `AWS_ACCOUNT_ID=` line it prints (#103) |
-| 2 | CloudShell, management account (into build-runner through `OrganizationAccountAccessRole`) | `export AWS_CLAUDE_USER=… AWS_ALERT_EMAIL=…; cd ~/aws-build-runner && git pull && part1-godmode/deploy-guardrail-stacks.sh`: `guardrail-godmode`, `guardrail-claude`, `guardrail-stops`, in that order, after Access Analyzer; then confirm the alert email (#104) |
-| 3a | CloudShell, management account (into build-runner) | `export AWS_CLAUDE_USER=…; cd ~/aws-build-runner && git pull && part1-godmode/make-claude-access-key.sh`, then in a laptop terminal of your own `aws configure --profile build-runner` with the two values it prints once (#105) |
-| 3b | Claude, laptop | `AWS_PROFILE=build-runner` in `.env.build-runner.local`; `AWS_TARGET=build-runner AWS_PROFILE=build-runner python3 -I part1-godmode/check-live.py` reports no drift (#105) |
-| 3c | Kieron, GitHub | the `aws`, `aws-rollback`, `guardrails` and `guardrails-check` environments' secrets, once apply deploys by change set (#102). `ami`, `usage` and `curfew` switch with the runner (#106, #107) |
-| 4 | Claude | the runner stacks and a bake (#106) |
+| 1 | CloudShell, management account | `export AWS_CLAUDE_USER=… AWS_ALERT_EMAIL=…; cd ~/aws-build-runner && git pull && part1-godmode/setup-build-runner-admin.sh`: the account (#103), the guardrail stacks (#104) and Claude's access key (#105), each idempotent. Confirm the alert email the first time |
+| 2 | Kieron, laptop terminal of his own | `aws configure --profile build-runner` with the two values step 1 printed, only when it made a new key |
+| 3 | Claude, laptop | `part2-runner/move/setup-build-runner.sh`: parameters, artifacts, image, runner stack (schedule off), pipeline roles, job records (#106) |
+| 4 | CloudShell, management account | step 1's command again, so the budget stop covers the runner's roles |
+| 5 | Kieron, GitHub | the environments' secrets, once apply deploys by change set (#102); `ami`, `usage` and `curfew` at the cut-over (#107) |
+
+Tearing it down (the rebuild test, #121), the other way round: Claude runs `part2-runner/move/teardown-build-runner.sh
+--delete-runner`, then Kieron runs `cd ~/aws-build-runner && git pull && part1-godmode/teardown-build-runner-admin.sh
+--delete-guardrails` in CloudShell. Each refuses what it shouldn't touch: Claude's never runs where the schedule is
+on, and Kieron's never while a runner stack remains. The account itself stays.
 
 ## Status
 
