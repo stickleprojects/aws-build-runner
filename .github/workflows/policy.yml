@@ -134,6 +134,11 @@ jobs:
       - name: Claude's access key script tests (offline)
         run: python3 -I part1-godmode/tests/test_make_claude_access_key.py
 
+      - name: build-runner admin setup and teardown tests (offline)
+        run: |
+          python3 -I part1-godmode/tests/test_setup_build_runner_admin.py
+          python3 -I part1-godmode/tests/test_teardown_build_runner_admin.py
+
       - name: Guardrails stack tests (offline)
         run: python3 -I part1-godmode/tests/test_guardrails_stack.py
 
@@ -175,6 +180,9 @@ jobs:
 
       - name: Copy from the identity account tests (offline)
         run: python3 -I part2-runner/move/test_copy_from_identity.py
+
+      - name: build-runner teardown tests (offline)
+        run: python3 -I part2-runner/move/test_teardown_build_runner.py
 
       - name: Per-job usage record tests (offline)
         run: python3 -I part2-runner/ami/test_job_usage.py

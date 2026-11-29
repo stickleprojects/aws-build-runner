@@ -16,11 +16,11 @@
 # here runs a job. Cost: a bake ~US$0.05 and a smoke test a few cents; the image's snapshot ~US$0.60-0.80 a month
 # while both accounts have one (until #110). Everything else is free while idle.
 set -Eeuo pipefail
-cd "$(dirname "$0")/.."
 export AWS_TARGET=build-runner
-eval "$(python3 -I ../part1-godmode/config.py --env)"   # AWS_TARGET and its profile
+eval "$(python3 -I "$(dirname "$0")/../../part1-godmode/config.py" --env)"   # AWS_TARGET and its profile
 # shellcheck source=../lib/account.sh
-. lib/account.sh && require_account   # build-runner only: never the identity account's live runner
+. "$(dirname "$0")/../lib/account.sh" && require_account   # build-runner only: never the identity account's live runner
+cd "$(dirname "$0")/.."
 export AWS_REGION=ap-southeast-2
 
 echo "== 1. SSM parameters from the identity account"
