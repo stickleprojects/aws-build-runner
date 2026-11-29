@@ -96,13 +96,17 @@ jobs:
       - name: What the run did in AWS (CloudTrail)
         id: audit
         if: always() && github.event_name == 'workflow_run'
+        # The workflow comes from the run's file, not its name field: that is the run's title (run-name), which
+        # for apply and guardrails is the note typed at the approval ("apply: PR #115: …"), 2026-11-29.
         env:
-          WORKFLOW: ${{ github.event.workflow_run.name }}
+          WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           ENDED: ${{ github.event.workflow_run.updated_at }}
         run: |
+          workflow="$(basename "${WORKFLOW_PATH%%@*}" .yml)"
+          echo "workflow=$workflow" >> "$GITHUB_OUTPUT"
           set +e
-          python3 -I part1-godmode/run_audit.py --workflow "$WORKFLOW" --run-id "$RUN_ID" --ended "$ENDED" > "$RUNNER_TEMP/audit.md"
+          python3 -I part1-godmode/run_audit.py --workflow "$workflow" --run-id "$RUN_ID" --ended "$ENDED" > "$RUNNER_TEMP/audit.md"
           rc=$?
           set -e
           cat "$RUNNER_TEMP/audit.md"
@@ -112,7 +116,7 @@ jobs:
       - name: Issue for calls AWS refused
         if: always() && steps.audit.outputs.rc == '1'
         env:
-          WORKFLOW: ${{ github.event.workflow_run.name }}
+          WORKFLOW: ${{ steps.audit.outputs.workflow }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
         run: |
           gh label create run-audit --color b60205 --description "A pipeline run tried something outside its role (run_audit.py)" 2>/dev/null || true

@@ -92,7 +92,7 @@ audit = steps.get("What the run did in AWS (CloudTrail)", {})
 check("the audit step runs only after a workflow_run, even if the drift check failed",
       audit.get("if") == "always() && github.event_name == 'workflow_run'", audit.get("if"))
 check("it passes the audited run's workflow, id and end", all(
-    k in audit.get("env", {}) for k in ("WORKFLOW", "RUN_ID", "ENDED")) and "run_audit.py" in audit.get("run", ""))
+    k in audit.get("env", {}) for k in ("WORKFLOW_PATH", "RUN_ID", "ENDED")) and "run_audit.py" in audit.get("run", ""))
 check("refused calls open an issue for Kieron", "--assignee stickleprojects" in
       steps.get("Issue for calls AWS refused", {}).get("run", ""))
 check("refused or couldn't run fails the run", "exit 1" in
@@ -107,6 +107,16 @@ check("the check role's CloudTrail access is LookupEvents alone",
       len(ct) == 1 and ct[0]["Action"] == "cloudtrail:LookupEvents" and ct[0]["Effect"] == "Allow", ct)
 check("only in Sydney and us-east-1", ct and ct[0].get("Condition") ==
       {"StringEquals": {"aws:RequestedRegion": ["ap-southeast-2", "us-east-1"]}}, ct)
+
+# The audited workflow is the run's file, not its title (2026-11-29): the rule fails on the old wiring.
+reg_spec = importlib.util.spec_from_file_location("regressions", HERE / "regressions.py")
+reg = importlib.util.module_from_spec(reg_spec)
+reg_spec.loader.exec_module(reg)
+wf_text = (ROOT / ".github" / "workflows" / "guardrails-check.yml").read_text()
+check("run_audit_gets_the_workflow_not_the_title passes today", reg.run_audit_gets_the_workflow_not_the_title() == [],
+      reg.run_audit_gets_the_workflow_not_the_title())
+old = wf_text.replace("WORKFLOW_PATH: ${{ github.event.workflow_run.path }}", "WORKFLOW: ${{ github.event.workflow_run.name }}")
+check("the rule fails on the old wiring (workflow_run.name)", reg.run_audit_gets_the_workflow_not_the_title(old) != [])
 
 print(f"\n{failed} failed")
 sys.exit(1 if failed else 0)
