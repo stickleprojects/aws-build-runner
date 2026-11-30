@@ -16,7 +16,8 @@ every 5 min ──> launcher: catches missed webhooks; reaps runners > 90 min, o
 ```
 
 - **Switch over**: set the spellbound3d repo variable `SDLC_RUNNER` to `aws-light`.
-  **Roll back**: set it back to `self-hosted` (the local runner). The workflows don't change.
+  **Roll back**: set it back to `spellbound3d-light` (the two laptop runners; `self-hosted` would
+  use only the first). The workflows don't change.
 - **Image**: Ubuntu 24.04 baked with the Actions runner, Godot 4.7.2 and the local runner's
   `job-started.sh` safety check.
 - **Cost**: ≈ US$16–20/month at the busiest observed load (spot), ≈ US$33 on demand only;

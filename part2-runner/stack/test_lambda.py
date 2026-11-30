@@ -84,8 +84,8 @@ check("event: both of our labels at once ignored (no single runner has both)",
 check("event: label case doesn't matter", runner.wanted_event("workflow_job", event(labels=["AWS-Light"])) is None)
 check("event: our label plus one we don't have ignored",
       runner.wanted_event("workflow_job", event(labels=["aws-light", "gpu"])) is not None)
-check("pools: never self-hosted (the local runner's label, and the rollback)",
-      not any(l in runner.POOLS for l in ("self-hosted", "linux", "x64", "spellbound3d")))
+check("pools: never a laptop runner's label (spellbound3d-light is the rollback, since 2026-11-30)",
+      not any(l in runner.POOLS for l in ("self-hosted", "linux", "x64", "spellbound3d", "spellbound3d-light")))
 
 
 # webhook handler end to end, with a fake Lambda client and secret

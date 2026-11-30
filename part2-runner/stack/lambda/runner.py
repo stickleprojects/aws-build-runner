@@ -35,8 +35,8 @@ import pools as pools_mod
 REPO = os.environ.get("REPO", "stickleprojects/spellbound3d")
 # Label -> instance types, tried in order: every spot type, then on-demand. A JIT runner has exactly the
 # one label it's registered with (seen 2026-11-16: no self-hosted, OS or architecture added). Only ours,
-# on purpose: with "self-hosted" it could take jobs meant for the local runner (SDLC_RUNNER=self-hosted is
-# the rollback), and the two must never compete.
+# on purpose: with "self-hosted" it could take jobs meant for the laptop runners (SDLC_RUNNER=spellbound3d-light
+# is the rollback), and the two must never compete.
 DEFAULT_POOLS = {
     "aws-light": {"class": "light", "spot": ["c7i.large", "t3.large"], "on_demand": ["c7i.large"]},
     "aws-heavy": {"class": "heavy", "spot": ["c7i.xlarge", "c6i.xlarge", "m7i.xlarge"],
