@@ -1851,6 +1851,17 @@ def run_audit_gets_the_workflow_not_the_title(text=None):
     return []
 
 
+@rule("2026-11-30: spellbound3d's SDLC_RUNNER moved from self-hosted to spellbound3d-light (two laptop runners), but "
+      "our rollback notes still said to set it back to self-hosted, which would put light jobs on the first runner only.")
+def rollback_is_spellbound3d_light(texts=None):
+    if texts is None:
+        texts = {p.name: p.read_text() for p in (ROOT / "CLAUDE.md", ROOT / "readme.md", P2 / "PLAN.md", P2 / "README.md")}
+    stale = re.compile(r"(roll ?back|back to)[^\n]{0,40}`self-hosted`|`self-hosted`[^\n]{0,15}\(the local runner\)"
+                       r"|/ `self-hosted`\)", re.I)
+    return [f"{name}: says roll back to self-hosted; the laptop value is spellbound3d-light"
+            for name, text in texts.items() if stale.search(text)]
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}

@@ -6,8 +6,8 @@ needs godmode: roles go under `/claude/` with the `guardrails/claude-boundary` b
 ## What the repo needs (found 2026-11-16)
 
 - Repo `stickleprojects/spellbound3d`, private. Every job uses
-  `runs-on: ${{ vars.SDLC_RUNNER ... || 'ubuntu-latest' }}`; `SDLC_RUNNER` is `self-hosted`
-  today. **Switching runners = changing that one repo variable**; the workflows are synced
+  `runs-on: ${{ vars.SDLC_RUNNER ... || 'ubuntu-latest' }}`; `SDLC_RUNNER` was `self-hosted`
+  then (since 2026-11-30: `spellbound3d-light`, the two laptop runners). **Switching runners = changing that one repo variable**; the workflows are synced
   from a template and should not be edited.
 - Fork PRs already go to `ubuntu-latest`; the self-hosted runner only gets same-repo work.
 - Toolchain is installed by the jobs (`.github/actions/setup-stack`): uv 0.13.4 from PyPI
@@ -46,7 +46,8 @@ EventBridge Scheduler, every 5 min ──┤
   an SSM parameter created with "fail if it exists" is the lock.
 - Labels: `aws-light` and `aws-heavy`, one per runner and nothing else: a JIT runner
   has exactly the labels it's registered with, so it can never take a `self-hosted` job meant for the local
-  runner. Cut-over = set `SDLC_RUNNER` (and `SDLC_RUNNER_HEAVY`) to them; rollback = back to `self-hosted`.
+  runner. Cut-over = set `SDLC_RUNNER` (and `SDLC_RUNNER_HEAVY`) to them; rollback = back to `spellbound3d-light` (both laptop runners; `self-hosted` would
+  use only the first one).
 - One instance per job; ephemeral, clean every time. Registered on GitHub ≈ 40 s after launch (measured).
 - Instance: no SSH, no inbound rules (shell via Session Manager), IMDSv2 only, uploads capped at ≈ 20 Mbps
   for the job user (#30: data out costs US$0.114/GB), public IPv4 in a default-VPC
