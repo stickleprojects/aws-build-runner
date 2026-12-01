@@ -12,6 +12,9 @@
 #   3. checked again here    3a artifact integrity and artifact == this checkout, 3b Access Analyzer,
 #                            3c IAM simulator on the drafts. Nothing in AWS changes before these pass.
 #   4. applied               4a policies, 4b account settings, 4c simulator on the live result
+#                            Where the stack guardrail-claude exists (build-runner, #17), 4a is a change set on it
+#                            (stack-change-set.sh, checked against the preview the approval page showed), and 4b
+#                            leaves the budgets to the stack guardrail-stops (the guardrails workflow, #102).
 #   5. recorded              IAM tags on each policy (applied-commit/-at/-by), 5a drift check against
 #                            them, then a GitHub deployment "success" saying who applied it and when
 set -Eeuo pipefail   # -E: the ERR trap also fires inside functions
@@ -99,6 +102,12 @@ python3 -I verify.py --local >"$work/verify-local.txt" || { tail -1 "$work/verif
 tail -1 "$work/verify-local.txt"
 
 # ---------- 4. apply (recorded as a GitHub deployment from here on) ----------
+stacks=0; ./stack-change-set.sh exists guardrail-claude || stacks=$?
+case "$stacks" in
+  0) STACK_ACCOUNT=true;  echo "guardrail-claude is here: policies change by change set, budgets stay with guardrail-stops" ;;
+  1) STACK_ACCOUNT=false; echo "no guardrail-claude here: policies change by IAM calls, as before #17" ;;
+  *) echo "Nothing was changed." >&2; exit 1 ;;
+esac
 # Exported credentials (laptop route) last ~15 minutes. Don't start changing AWS with less than
 # 10 left, or an expiry could leave it half-updated. CloudShell's own credentials renew themselves.
 if [[ -n "${AWS_CREDENTIAL_EXPIRATION:-}" ]]; then
@@ -146,7 +155,11 @@ upsert_policy() {
   fi
 }
 
+want=("arn:aws:iam::${ACCOUNT_ID}:policy/claude-assistant-policy" "arn:aws:iam::${ACCOUNT_ID}:policy/claude-assistant-iam")
 echo "== 4a. policies"
+if [[ "$STACK_ACCOUNT" == true ]]; then
+  ./stack-change-set.sh apply guardrail-claude
+else
 boundary_name="${BOUNDARY_PATH_NAME##*/}"
 boundary_dir="${BOUNDARY_PATH_NAME%/*}"
 upsert_policy "$boundary_name" "/${boundary_dir}/" "$pol/claude-boundary.json"
@@ -155,7 +168,6 @@ upsert_policy "$boundary_name" "/${boundary_dir}/" "$pol/claude-boundary.json"
 upsert_policy claude-assistant-iam / "$pol/claude-assistant-iam.json"
 upsert_policy claude-assistant-policy / "$pol/claude-assistant-policy.json"
 
-want=("arn:aws:iam::${ACCOUNT_ID}:policy/claude-assistant-policy" "arn:aws:iam::${ACCOUNT_ID}:policy/claude-assistant-iam")
 for arn in "${want[@]}"; do aws iam attach-user-policy --user-name "$USER_NAME" --policy-arn "$arn"; done
 for arn in $(aws iam list-attached-user-policies --user-name "$USER_NAME" --query 'AttachedPolicies[].PolicyArn' --output text); do
   if [[ " ${want[*]} " != *" $arn "* ]]; then
@@ -166,8 +178,12 @@ inline="$(aws iam list-user-policies --user-name "$USER_NAME" --query PolicyName
 [[ -z "$inline" ]] || echo "WARNING: ${USER_NAME} has inline policies not managed here: ${inline}. Remove them by hand."
 groups="$(aws iam list-groups-for-user --user-name "$USER_NAME" --query 'Groups[].GroupName' --output text)"
 [[ -z "$groups" ]] || echo "WARNING: ${USER_NAME} is in groups that may grant more: ${groups}"
+fi
 
 echo "== 4b. account settings"
+if [[ "$STACK_ACCOUNT" == true ]]; then
+  echo "budgets: in the stack guardrail-stops; the guardrails workflow changes them"
+else
 budget_json="$(jq -n --arg n "$BUDGET_NAME" --arg a "$BUDGET_USD" \
   '{BudgetName:$n, BudgetType:"COST", TimeUnit:"MONTHLY", BudgetLimit:{Amount:$a, Unit:"USD"},
     CostTypes:{IncludeCredit:true, IncludeRefund:false, IncludeTax:true}}')"   # what would be billed
@@ -196,6 +212,7 @@ else
            Subscribers:[{SubscriptionType:"EMAIL", Address:$e}]})')"
   aws budgets create-budget --account-id "$ACCOUNT_ID" --budget "$usage_json" --notifications-with-subscribers "$notifications"
   echo "budget ${USAGE_BUDGET_NAME}: created, US\$${USAGE_ALERT_USD}/month of usage before credits, alerts only, to ${ALERT_EMAIL}"
+fi
 fi
 aws s3control put-public-access-block --account-id "$ACCOUNT_ID" --public-access-block-configuration \
   BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true

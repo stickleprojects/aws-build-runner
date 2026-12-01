@@ -5,9 +5,16 @@
       "Sid": "ManageClaudesThreePolicies",
       "Effect": "Allow",
       "Action": [
-        "iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListPolicyVersions", "iam:CreatePolicy",
-        "iam:CreatePolicyVersion", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion",
-        "iam:TagPolicy", "iam:ListPolicyTags"
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion",
+        "iam:ListPolicyVersions",
+        "iam:CreatePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:TagPolicy",
+        "iam:ListPolicyTags",
+        "iam:ListEntitiesForPolicy"
       ],
       "Resource": [
         "arn:aws:iam::{{ACCOUNT_ID}}:policy/claude-assistant-policy",
@@ -33,39 +40,82 @@
       "Sid": "InspectAndDetachOnClaudesUser",
       "Effect": "Allow",
       "Action": [
-        "iam:GetUser", "iam:DetachUserPolicy", "iam:ListAttachedUserPolicies",
-        "iam:ListUserPolicies", "iam:ListGroupsForUser"
+        "iam:GetUser",
+        "iam:DetachUserPolicy",
+        "iam:ListAttachedUserPolicies",
+        "iam:ListUserPolicies",
+        "iam:ListGroupsForUser",
+        "iam:GetUserPolicy",
+        "iam:GetLoginProfile",
+        "iam:ListUserTags"
       ],
       "Resource": "arn:aws:iam::{{ACCOUNT_ID}}:user/{{CLAUDE_USER}}"
     },
     {
       "Sid": "CheckPolicies",
       "Effect": "Allow",
-      "Action": ["iam:SimulatePrincipalPolicy", "iam:SimulateCustomPolicy", "access-analyzer:ValidatePolicy"],
+      "Action": [
+        "iam:SimulatePrincipalPolicy",
+        "iam:SimulateCustomPolicy",
+        "access-analyzer:ValidatePolicy"
+      ],
       "Resource": "*"
     },
     {
       "Sid": "TheGuardrailBudget",
       "Effect": "Allow",
-      "Action": ["budgets:ViewBudget", "budgets:ModifyBudget"],
-      "Resource": ["arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly",
-                   "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly-usage"]
+      "Action": [
+        "budgets:ViewBudget",
+        "budgets:ModifyBudget"
+      ],
+      "Resource": [
+        "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly",
+        "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly-usage"
+      ]
     },
     {
       "Sid": "AccountWideS3PublicAccessBlock",
       "Effect": "Allow",
-      "Action": ["s3:GetAccountPublicAccessBlock", "s3:PutAccountPublicAccessBlock"],
+      "Action": [
+        "s3:GetAccountPublicAccessBlock",
+        "s3:PutAccountPublicAccessBlock"
+      ],
       "Resource": "*"
     },
     {
       "Sid": "SydneyAmiSnapshotAndDiskSafetySettings",
       "Effect": "Allow",
       "Action": [
-        "ec2:EnableImageBlockPublicAccess", "ec2:EnableSnapshotBlockPublicAccess",
+        "ec2:EnableImageBlockPublicAccess",
+        "ec2:EnableSnapshotBlockPublicAccess",
         "ec2:EnableEbsEncryptionByDefault"
       ],
       "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "ap-southeast-2" } }
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-southeast-2"
+        }
+      }
+    },
+    {
+      "Sid": "ChangeGuardrailClaudeOnlyByChangeSet",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateChangeSet",
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:ExecuteChangeSet",
+        "cloudformation:DeleteChangeSet",
+        "cloudformation:ListChangeSets",
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:GetTemplate"
+      ],
+      "Resource": "arn:aws:cloudformation:ap-southeast-2:{{ACCOUNT_ID}}:stack/guardrail-claude/*",
+      "Condition": {
+        "Null": {
+          "cloudformation:RoleArn": "true"
+        }
+      }
     }
   ]
 }

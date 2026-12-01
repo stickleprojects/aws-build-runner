@@ -8,6 +8,8 @@ Checks what bootstrap-budget-stop.sh, bootstrap-github-apply.sh, apply.sh and th
 policy.yaml and bootstrap/: both budgets, the budget action, guardrails/budget-stop, the kill switch (its
 settings and reserved executions), the alarms, the SNS wiring, Cost Anomaly Detection, the apply and check
 roles' policies, and the caps on our Lambdas. Each finding names the command that fixes it.
+Where the guardrail stacks exist (build-runner, #17), it also runs CloudFormation drift detection on guardrail-claude,
+guardrail-stops and guardrail-godmode (#102): anything changed or deleted outside the stack is a finding.
 
 Runs in the guardrails-check workflow as godmode/aws-build-runner-guardrails-check, or as an admin. The
 report goes into a public issue, so the account id is replaced with <account> in everything it prints.
@@ -16,6 +18,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -35,6 +38,10 @@ FIX_BOOTSTRAP = "run the guardrails workflow (bootstrap-budget-stop.sh)"
 FIX_GITHUB = "rerun bootstrap-github-apply.sh in CloudShell"
 FIX_APPLY = "run the apply workflow (action apply)"
 FIX_STACK = "Claude reruns part2-runner/stack/deploy.sh"
+# A change set only compares templates, so redeploying an unchanged template doesn't undo drift.
+FIX_DRIFT = "put it back to what the stack says (a redeploy of the same template won't); ask Claude for the commands"
+FIX_STACK_READS = "rerun setup-build-runner-admin.sh in CloudShell (guardrail-godmode gives the check role its reads)"
+GUARDRAIL_STACKS = ("guardrail-claude", "guardrail-stops", "guardrail-godmode")
 
 
 # ---------------------------------------------------------------------------- what the repo says
@@ -207,6 +214,18 @@ def compare(exp: dict, live: dict) -> list[dict]:
     for fn, cap in exp["caps"].items():
         if live.get("caps", {}).get(fn) != cap:
             differ(f"Lambda {fn} reserved executions", live.get("caps", {}).get(fn), cap, FIX_STACK)
+
+    stacks = live.get("stacks", {})
+    if stacks is None:
+        differ("the guardrail stacks", "can't be read (AccessDenied)", "drift-checked", FIX_STACK_READS)
+    for stack, d in (stacks or {}).items():
+        if d.get("detection") != "DETECTION_COMPLETE":
+            differ(f"stack {stack} drift detection", f"{d.get('detection')}: {d.get('reason', '')}",
+                   "DETECTION_COMPLETE", FIX_STACK_READS)
+        for r in d.get("drifted", []):
+            props = ", ".join(x.get("PropertyPath", "?") for x in r.get("PropertyDifferences", [])) or "-"
+            differ(f"stack {stack}: {r.get('LogicalResourceId')} ({r.get('ResourceType')})",
+                   f"{r.get('StackResourceDriftStatus')}: {props}", "as the stack says", FIX_DRIFT)
     return out
 
 
@@ -302,7 +321,34 @@ def gather(account: str) -> dict:
     for fn in ("build-runner-launcher", "build-runner-webhook"):
         c = aws("lambda", "get-function-concurrency", "--function-name", fn, ok_missing=True)
         live["caps"][fn] = (c or {}).get("ReservedConcurrentExecutions")
+    live["stacks"] = stack_drift()
     return live
+
+
+def stack_drift() -> dict | None:
+    """{stack: {detection, reason, drifted: [resource drifts]}} for the guardrail stacks that exist; None if the
+    role can't read them. Drift detection is free and changes nothing."""
+    out = {}
+    for stack in GUARDRAIL_STACKS:
+        try:
+            if aws("cloudformation", "describe-stacks", "--stack-name", stack, ok_missing=True) is None:
+                continue
+        except RuntimeError as e:
+            if "AccessDenied" in str(e):
+                return None
+            raise
+        det = aws("cloudformation", "detect-stack-drift", "--stack-name", stack)["StackDriftDetectionId"]
+        status = {}
+        for _ in range(60):   # at most ~5 minutes; a guardrail stack takes seconds
+            status = aws("cloudformation", "describe-stack-drift-detection-status", "--stack-drift-detection-id", det)
+            if status.get("DetectionStatus") != "DETECTION_IN_PROGRESS":
+                break
+            time.sleep(5)
+        drifted = aws("cloudformation", "describe-stack-resource-drifts", "--stack-name", stack,
+                      "--stack-resource-drift-status-filters", "MODIFIED", "DELETED").get("StackResourceDrifts", [])
+        out[stack] = {"detection": status.get("DetectionStatus"), "reason": status.get("DetectionStatusReason", ""),
+                      "drifted": drifted}
+    return out
 
 
 def main(argv) -> int:

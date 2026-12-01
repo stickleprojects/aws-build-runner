@@ -10,11 +10,13 @@
         "budgets:DescribeBudgetActionsForBudget",
         "budgets:CreateBudgetAction",
         "budgets:UpdateBudgetAction",
-        "budgets:DescribeBudgetAction"
+        "budgets:DescribeBudgetAction",
+        "budgets:ListTagsForResource"
       ],
       "Resource": [
         "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly",
-        "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly/action/*"
+        "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly/action/*",
+        "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly-usage"
       ]
     },
     {
@@ -92,7 +94,12 @@
         "lambda:UpdateFunctionConfiguration",
         "lambda:AddPermission",
         "lambda:PutFunctionConcurrency",
-        "lambda:InvokeFunction"
+        "lambda:InvokeFunction",
+        "lambda:GetPolicy",
+        "lambda:GetFunctionCodeSigningConfig",
+        "lambda:GetFunctionRecursionConfig",
+        "lambda:GetRuntimeManagementConfig",
+        "lambda:GetFunctionScalingConfig"
       ],
       "Resource": "arn:aws:lambda:ap-southeast-2:{{ACCOUNT_ID}}:function:guardrail-kill-switch"
     },
@@ -107,7 +114,8 @@
       "Effect": "Allow",
       "Action": [
         "logs:CreateLogGroup",
-        "logs:PutRetentionPolicy"
+        "logs:PutRetentionPolicy",
+        "logs:ListTagsForResource"
       ],
       "Resource": "arn:aws:logs:ap-southeast-2:{{ACCOUNT_ID}}:log-group:/aws/lambda/guardrail-kill-switch*"
     },
@@ -118,7 +126,10 @@
         "sns:CreateTopic",
         "sns:SetTopicAttributes",
         "sns:Subscribe",
-        "sns:ListSubscriptionsByTopic"
+        "sns:ListSubscriptionsByTopic",
+        "sns:GetTopicAttributes",
+        "sns:ListTagsForResource",
+        "sns:GetDataProtectionPolicy"
       ],
       "Resource": [
         "arn:aws:sns:ap-southeast-2:{{ACCOUNT_ID}}:guardrail-budget-stop",
@@ -128,7 +139,10 @@
     {
       "Sid": "TheFastStopAlarms",
       "Effect": "Allow",
-      "Action": "cloudwatch:PutMetricAlarm",
+      "Action": [
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:ListTagsForResource"
+      ],
       "Resource": "arn:aws:cloudwatch:ap-southeast-2:{{ACCOUNT_ID}}:alarm:guardrail-fast-*"
     },
     {
@@ -145,9 +159,43 @@
         "ce:CreateAnomalyMonitor",
         "ce:GetAnomalySubscriptions",
         "ce:CreateAnomalySubscription",
-        "ce:UpdateAnomalySubscription"
+        "ce:UpdateAnomalySubscription",
+        "ce:UpdateAnomalyMonitor",
+        "ce:ListTagsForResource"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "ListLogGroupsHasNoResource",
+      "Effect": "Allow",
+      "Action": "logs:DescribeLogGroups",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadTheStopSubscriptionsHasNoResource",
+      "Effect": "Allow",
+      "Action": "sns:GetSubscriptionAttributes",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ChangeGuardrailStopsOnlyByChangeSet",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateChangeSet",
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:ExecuteChangeSet",
+        "cloudformation:DeleteChangeSet",
+        "cloudformation:ListChangeSets",
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:GetTemplate"
+      ],
+      "Resource": "arn:aws:cloudformation:ap-southeast-2:{{ACCOUNT_ID}}:stack/guardrail-stops/*",
+      "Condition": {
+        "Null": {
+          "cloudformation:RoleArn": "true"
+        }
+      }
     },
     {
       "Sid": "NeverWidenPermissions",

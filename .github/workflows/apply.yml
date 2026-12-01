@@ -103,9 +103,45 @@ jobs:
             echo "Approve on this page (**Review deployments**) only if this is what you expect."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Also before the approval wait: the CloudFormation change set this run would execute on guardrail-claude, made by the
+  # read-only check role, which can create and delete change sets but never execute one (#102). After the approval
+  # the run makes a fresh change set from the same commit and executes it only if it does exactly the same.
+  preview:
+    name: what CloudFormation would change (Claude's user and policies)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: guardrails-check
+    permissions:
+      contents: read
+      id-token: write   # OIDC: sign in to AWS without keys
+    env:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}     # only so GitHub masks it in the logs
+      AWS_CLAUDE_USER: ${{ secrets.AWS_CLAUDE_USER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (pinned)
+        run: pip install --quiet "pyyaml==6.0.3"
+
+      - name: Sign in to AWS (OIDC, read-only check role)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_GUARDRAILS_CHECK_ROLE_ARN }}
+          role-session-name: github-preview-${{ github.run_id }}
+          aws-region: ap-southeast-2
+
+      - name: Change set for guardrail-claude
+        run: part1-godmode/stack-change-set.sh preview guardrail-claude
+
   run:
     name: ${{ inputs.action }}
-    needs: describe
+    needs: [describe, preview]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Each environment requires Kieron's approval and accepts main only.

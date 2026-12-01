@@ -12,10 +12,22 @@
 #   - GitHub: the last successful "aws" deployment is marked inactive, and an issue asks for the
 #     change to be reverted in git, so main matches AWS again.
 # check-live.py reports drift until that revert is merged.
+# Not in an account with the stack guardrail-claude (#102): there it refuses, and a revert PR plus apply is the rollback.
 set -Eeuo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=lib.sh
 . ./lib.sh
+
+# Where Claude's policies are the stack guardrail-claude (build-runner, #102), setting old IAM versions by hand would
+# fight the stack. There, roll back the way every other change goes: revert the PR, then apply.
+stacks=0; ./stack-change-set.sh exists guardrail-claude || stacks=$?
+case "$stacks" in
+  0) echo "Refusing: here Claude's policies are the stack guardrail-claude. Revert the PR in git, then run the apply" >&2
+     echo "workflow (action apply). A failed apply already rolls itself back: CloudFormation undoes a failed update." >&2
+     exit 1 ;;
+  1) ;;
+  *) echo "Nothing was changed." >&2; exit 1 ;;
+esac
 
 ACCOUNT_ID="$(python3 -I config.py AWS_ACCOUNT_ID)"
 USER_NAME="$(python3 -I config.py AWS_CLAUDE_USER)"

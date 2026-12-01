@@ -22,6 +22,11 @@ IAM_TAG_VALUE = re.compile(r"[\w\s_.:/=+\-@]*", re.ASCII)
 ORG_BLOCKED_REGIONS = {"eu-west-2", "ap-southeast-4"}
 
 RULES = []
+# What the check role may do beyond reading (Kieron, 2026-12-01, #102): make and delete the change set the approval
+# page shows, and start drift detection. None of them changes a resource; executing a change set stays forbidden
+# (pipeline_stacks_change_only_by_change_set).
+INERT_CHECK_ACTIONS = {"cloudformation:CreateChangeSet", "cloudformation:DeleteChangeSet",
+                       "cloudformation:DetectStackDrift"}
 
 
 def rule(incident):
@@ -1081,7 +1086,7 @@ def guardrails_drift_is_checked():
         problems.append("the check role can be assumed from outside main's guardrails-check environment")
     pol = json.loads((P1 / "bootstrap" / "guardrails-check-role-policy.json").read_text())
     writes = [a for st in pol["Statement"] for a in ([st["Action"]] if isinstance(st["Action"], str) else st["Action"])
-              if not re.match(r"[a-z]+:(Get|List|Describe|View|LookupEvents$)", a)]
+              if not re.match(r"[a-z]+:(Get|List|Describe|View|LookupEvents$)", a) and a not in INERT_CHECK_ACTIONS]
     if writes:
         problems.append(f"the check role can do more than read: {writes}")
     boot = (P1 / "bootstrap-github-apply.sh").read_text()
@@ -1214,8 +1219,8 @@ def approvals_show_what_will_run():
             problems.append(f"{wf}: no release preview before the approval")
         if not re.search(r"^  describe:\n(?:(?!^  \S).*\n)*?\s+fetch-depth: 0", text, re.M):
             problems.append(f"{wf}: the describe job doesn't fetch the history it diffs")
-        gated = re.search(r"^  (?!describe)[a-z-]+:\n(?:(?!^  \S).*\n)*?\s+needs: describe\n(?:(?!^  \S).*\n)*?\s+environment:",
-                          text, re.M)
+        gated = re.search(r"^  (?!describe|preview)[a-z-]+:\n(?:(?!^  \S).*\n)*?\s+needs: (?:describe|\[describe, preview\])\n"
+                          r"(?:(?!^  \S).*\n)*?\s+environment:", text, re.M)
         if not gated:
             problems.append(f"{wf}: the approval job doesn't wait for the describe job")
         if f"environment={env}" not in text:
@@ -1860,6 +1865,48 @@ def rollback_is_spellbound3d_light(texts=None):
                        r"|/ `self-hosted`\)", re.I)
     return [f"{name}: says roll back to self-hosted; the laptop value is spellbound3d-light"
             for name, text in texts.items() if stale.search(text)]
+
+
+@rule("2026-12-01 (#102, Kieron): issue #102 proposed cloudformation:* for the pipeline roles on their stacks, which "
+      "includes DeleteStack and turning off termination protection, so an approved run could delete Claude's user or "
+      "the budget stop with its stack. Decided: change sets only, each role on its own stack, never with a service "
+      "role (CloudFormation then acts with the role's own rights), and the check role previews but never executes.")
+def pipeline_stacks_change_only_by_change_set(docs=None):
+    problems = []
+    allowed = {"CreateChangeSet", "DescribeChangeSet", "ExecuteChangeSet", "DeleteChangeSet", "ListChangeSets",
+               "DescribeStacks", "DescribeStackEvents", "GetTemplate", "DetectStackDrift",
+               "DescribeStackResourceDrifts", "DescribeStackDriftDetectionStatus"}
+    own = {"apply-role-policy.json": {"guardrail-claude"}, "guardrails-role-policy.json": {"guardrail-stops"},
+           "guardrails-check-role-policy.json": {"guardrail-claude", "guardrail-stops", "guardrail-godmode"}}
+    docs = docs or {name: json.loads((P1 / "bootstrap" / name).read_text()) for name in own}
+    for name, pol in docs.items():
+        for st in pol["Statement"]:
+            if st["Effect"] != "Allow":
+                continue
+            acts = [st["Action"]] if isinstance(st["Action"], str) else st["Action"]
+            res = [st["Resource"]] if isinstance(st["Resource"], str) else st["Resource"]
+            cfn = [a for a in acts if a.startswith("cloudformation:") or a == "*"]
+            if not cfn:
+                if "iam:PassRole" in acts and "cloudformation" in json.dumps(st.get("Condition", {})):
+                    problems.append(f"{name} {st['Sid']}: may pass a role to CloudFormation (a service role)")
+                continue
+            for a in cfn:
+                if a == "*" or a.split(":", 1)[1] not in allowed:
+                    problems.append(f"{name} {st['Sid']}: {a} isn't a change-set or read action")
+            if name == "guardrails-check-role-policy.json" and "cloudformation:ExecuteChangeSet" in acts:
+                problems.append(f"{name} {st['Sid']}: the check role may execute a change set")
+            stacks = {m.group(1) for r in res for m in [re.search(r":stack/([^/]+)/", r)] if m}
+            if any(r == "*" for r in res) and set(a.split(":", 1)[1] for a in cfn) - {"DescribeStackDriftDetectionStatus"}:
+                problems.append(f"{name} {st['Sid']}: CloudFormation actions on every stack")
+            if stacks - own[name]:
+                problems.append(f"{name} {st['Sid']}: reaches stacks {sorted(stacks - own[name])}")
+            if "cloudformation:CreateChangeSet" in acts and st.get("Condition") != {"Null": {"cloudformation:RoleArn": "true"}}:
+                problems.append(f"{name} {st['Sid']}: CreateChangeSet without requiring no service role")
+    for stack in ("guardrail-claude", "guardrail-stops"):
+        size = len((P1 / "out" / "stacks" / f"{stack}.yaml").read_bytes())
+        if size > 51200:
+            problems.append(f"out/stacks/{stack}.yaml is {size} bytes; a change set takes 51,200 inline")
+    return problems
 
 
 def main():

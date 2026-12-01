@@ -22,6 +22,11 @@ job in this repo's `aws` or `aws-rollback` environment, from `main`, after your 
 **Rollback** puts the previous version of each policy back, or detaches a policy that was new. It marks
 the last apply's deployment inactive, and opens an issue to revert the change in git.
 
+**In build-runner (#102)** the run page shows a second job before the approval: *what CloudFormation would change*,
+with the change set for `guardrail-claude` (apply) or `guardrail-stops` (guardrails). Rows marked ⚠ remove or
+replace something; read those first. The approved run executes only that change. Rollback there is a revert PR
+plus apply (`rollback.sh` refuses).
+
 ### One-time setup (godmode)
 
 - In CloudShell (steps 1–2 below first, if CloudShell isn't set up yet):
