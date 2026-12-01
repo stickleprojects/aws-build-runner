@@ -156,6 +156,24 @@ check("the launcher's cap gone: drift, fixed by the stack deploy",
       any("build-runner-launcher" in x["what"] and x["fix"] == gc.FIX_STACK for x in
           drift(caps={"build-runner-launcher": None, "build-runner-webhook": 5})))
 
+# #102: CloudFormation drift detection on the guardrail stacks.
+check("no guardrail stacks in the account (the identity account): nothing to report", drift(stacks={}) == [])
+clean = {"guardrail-claude": {"detection": "DETECTION_COMPLETE", "drifted": []}}
+check("stacks with no drift: nothing to report", drift(stacks=clean) == [])
+d = {"guardrail-claude": {"detection": "DETECTION_COMPLETE", "drifted": [
+    {"LogicalResourceId": "ClaudeAssistantPolicy", "ResourceType": "AWS::IAM::ManagedPolicy",
+     "StackResourceDriftStatus": "MODIFIED", "PropertyDifferences": [{"PropertyPath": "/PolicyDocument/Statement/0"}]}]}}
+f = drift(stacks=d)
+check("a policy changed outside guardrail-claude: drift, naming the resource and property",
+      any("ClaudeAssistantPolicy" in x["what"] and "/PolicyDocument" in x["live"] and x["fix"] == gc.FIX_DRIFT for x in f), f)
+f = drift(stacks={"guardrail-stops": {"detection": "DETECTION_FAILED", "reason": "not authorized: sns:GetTopicAttributes",
+                                      "drifted": []}})
+check("drift detection that couldn't finish is a finding, not a pass",
+      any("drift detection" in x["what"] and "not authorized" in x["live"] for x in f), f)
+f = drift(stacks=None)
+check("the check role can't read the stacks: a finding, fixed in CloudShell",
+      any(x["what"] == "the guardrail stacks" and x["fix"] == gc.FIX_STACK_READS for x in f), f)
+
 # The report goes into a public issue.
 f = [{"what": f"role arn:aws:iam::{ACCT}:role/x", "live": ACCT, "want": "a|b", "fix": "f"}]
 rep = gc.report(f, ACCT)

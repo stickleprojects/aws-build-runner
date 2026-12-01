@@ -31,7 +31,6 @@ STACKS=(guardrail-godmode guardrail-claude guardrail-stops)
 USER_NAME="${AWS_CLAUDE_USER:?export AWS_CLAUDE_USER (Claude IAM user name) first}"
 ALERT="${AWS_ALERT_EMAIL:?export AWS_ALERT_EMAIL first}"
 export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
-yaml_get() { python3 -I -c "import yaml, json; print(json.dumps(yaml.safe_load(open('policy.yaml'))$1))"; }
 
 echo "== 1. the checkout is main, as reviewed"
 commit="$(require_reviewed_main)"
@@ -88,19 +87,12 @@ echo "== 4. the stacks"
 deploy guardrail-godmode "ClaudeUser=${USER_NAME}"
 deploy guardrail-claude "ClaudeUser=${USER_NAME}"
 
-stop_roles=()
-for role in $(yaml_get "['account_settings']['budget_stop']['roles']" | python3 -I -c "import json,sys; print(' '.join(json.load(sys.stdin)))"); do
-  if aws iam get-role --role-name "$role" >/dev/null 2>&1; then stop_roles+=("$role"); fi
-done
-roles_csv="$(IFS=,; echo "${stop_roles[*]}")"
+roles_csv="$(budget_stop_roles_csv)"
 echo "budget stop covers Claude's user$( [[ -n "$roles_csv" ]] && echo " and ${roles_csv}" ) (roles that don't exist yet are skipped; rerun after #106)"
-# Lambda keeps 100 executions unreserved; reserving the kill switch's 2 needs that much headroom (#30 fix 6).
-unreserved="$(aws lambda get-account-settings --query AccountLimit.UnreservedConcurrentExecutions --output text)"
-current="$(aws lambda get-function-concurrency --function-name guardrail-kill-switch \
-  --query ReservedConcurrentExecutions --output text 2>/dev/null || true)"
-[[ "$current" =~ ^[0-9]+$ ]] || current=0
-reserve=false; (( unreserved + current - 2 >= 100 )) && reserve=true
-echo "Lambda: ${unreserved} unreserved, so ReserveKillSwitchConcurrency=${reserve}"
+kill_switch_reserve
+# shellcheck disable=SC2153  # RESERVE is set by kill_switch_reserve (lib.sh)
+reserve="$RESERVE"
+echo "Lambda: ${UNRESERVED} unreserved, so ReserveKillSwitchConcurrency=${reserve}"
 deploy guardrail-stops "ClaudeUser=${USER_NAME}" "AlertEmail=${ALERT}" "StopRoles=${roles_csv}" \
   "ReserveKillSwitchConcurrency=${reserve}"
 

@@ -6,11 +6,14 @@
       "Effect": "Allow",
       "Action": [
         "budgets:ViewBudget",
-        "budgets:DescribeBudgetActionsForBudget"
+        "budgets:DescribeBudgetActionsForBudget",
+        "budgets:DescribeBudgetAction",
+        "budgets:ListTagsForResource"
       ],
       "Resource": [
         "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly",
-        "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly-usage"
+        "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly-usage",
+        "arn:aws:budgets::{{ACCOUNT_ID}}:budget/guardrail-monthly/action/*"
       ]
     },
     {
@@ -20,7 +23,10 @@
         "iam:GetPolicy",
         "iam:GetPolicyVersion",
         "iam:GetRole",
-        "iam:GetRolePolicy"
+        "iam:GetRolePolicy",
+        "iam:ListEntitiesForPolicy",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListRolePolicies"
       ],
       "Resource": [
         "arn:aws:iam::{{ACCOUNT_ID}}:policy/guardrails/budget-stop",
@@ -37,7 +43,13 @@
       "Effect": "Allow",
       "Action": [
         "lambda:GetFunctionConfiguration",
-        "lambda:GetFunctionConcurrency"
+        "lambda:GetFunctionConcurrency",
+        "lambda:GetFunction",
+        "lambda:GetPolicy",
+        "lambda:GetFunctionCodeSigningConfig",
+        "lambda:GetFunctionRecursionConfig",
+        "lambda:GetRuntimeManagementConfig",
+        "lambda:GetFunctionScalingConfig"
       ],
       "Resource": [
         "arn:aws:lambda:ap-southeast-2:{{ACCOUNT_ID}}:function:guardrail-kill-switch",
@@ -48,7 +60,12 @@
     {
       "Sid": "ReadTheStopTopics",
       "Effect": "Allow",
-      "Action": "sns:ListSubscriptionsByTopic",
+      "Action": [
+        "sns:ListSubscriptionsByTopic",
+        "sns:GetTopicAttributes",
+        "sns:ListTagsForResource",
+        "sns:GetDataProtectionPolicy"
+      ],
       "Resource": [
         "arn:aws:sns:ap-southeast-2:{{ACCOUNT_ID}}:guardrail-budget-stop",
         "arn:aws:sns:ap-southeast-2:{{ACCOUNT_ID}}:guardrail-fast-stop"
@@ -78,6 +95,132 @@
       "Sid": "ReadTheAnomalySubscription",
       "Effect": "Allow",
       "Action": "ce:GetAnomalySubscriptions",
+      "Resource": "*"
+    },
+    {
+      "Sid": "PreviewChangeSetsNeverExecute",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateChangeSet",
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:DeleteChangeSet",
+        "cloudformation:ListChangeSets",
+        "cloudformation:GetTemplate"
+      ],
+      "Resource": [
+        "arn:aws:cloudformation:ap-southeast-2:{{ACCOUNT_ID}}:stack/guardrail-claude/*",
+        "arn:aws:cloudformation:ap-southeast-2:{{ACCOUNT_ID}}:stack/guardrail-stops/*"
+      ],
+      "Condition": {
+        "Null": {
+          "cloudformation:RoleArn": "true"
+        }
+      }
+    },
+    {
+      "Sid": "ReadAndDriftCheckTheGuardrailStacks",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:DetectStackDrift",
+        "cloudformation:DescribeStackResourceDrifts"
+      ],
+      "Resource": [
+        "arn:aws:cloudformation:ap-southeast-2:{{ACCOUNT_ID}}:stack/guardrail-claude/*",
+        "arn:aws:cloudformation:ap-southeast-2:{{ACCOUNT_ID}}:stack/guardrail-stops/*",
+        "arn:aws:cloudformation:ap-southeast-2:{{ACCOUNT_ID}}:stack/guardrail-godmode/*"
+      ]
+    },
+    {
+      "Sid": "DriftDetectionStatusHasNoResource",
+      "Effect": "Allow",
+      "Action": "cloudformation:DescribeStackDriftDetectionStatus",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadClaudesUserAndPolicies",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion",
+        "iam:ListEntitiesForPolicy",
+        "iam:GetUser",
+        "iam:GetUserPolicy",
+        "iam:ListGroupsForUser",
+        "iam:ListAttachedUserPolicies",
+        "iam:ListUserPolicies",
+        "iam:GetLoginProfile"
+      ],
+      "Resource": [
+        "arn:aws:iam::{{ACCOUNT_ID}}:policy/claude-assistant-policy",
+        "arn:aws:iam::{{ACCOUNT_ID}}:policy/claude-assistant-iam",
+        "arn:aws:iam::{{ACCOUNT_ID}}:policy/guardrails/claude-boundary",
+        "arn:aws:iam::{{ACCOUNT_ID}}:user/{{CLAUDE_USER}}"
+      ]
+    },
+    {
+      "Sid": "ReadTheGitHubSignIn",
+      "Effect": "Allow",
+      "Action": "iam:GetOpenIDConnectProvider",
+      "Resource": "arn:aws:iam::{{ACCOUNT_ID}}:oidc-provider/token.actions.githubusercontent.com"
+    },
+    {
+      "Sid": "SeeWhichStopTargetsExist",
+      "Effect": "Allow",
+      "Action": "iam:GetRole",
+      "Resource": "arn:aws:iam::{{ACCOUNT_ID}}:role/claude/*"
+    },
+    {
+      "Sid": "LambdaAccountLimit",
+      "Effect": "Allow",
+      "Action": "lambda:GetAccountSettings",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ListLogGroups",
+      "Effect": "Allow",
+      "Action": "logs:DescribeLogGroups",
+      "Resource": "arn:aws:logs:ap-southeast-2:{{ACCOUNT_ID}}:log-group:*"
+    },
+    {
+      "Sid": "ReadTheKillSwitchLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:ListTagsForResource",
+        "logs:GetDataProtectionPolicy",
+        "logs:DescribeIndexPolicies"
+      ],
+      "Resource": "arn:aws:logs:ap-southeast-2:{{ACCOUNT_ID}}:log-group:/aws/lambda/guardrail-kill-switch*"
+    },
+    {
+      "Sid": "LogResourcePoliciesHaveNoResource",
+      "Effect": "Allow",
+      "Action": "logs:DescribeResourcePolicies",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadTheStopSubscriptions",
+      "Effect": "Allow",
+      "Action": "sns:GetSubscriptionAttributes",
+      "Resource": [
+        "arn:aws:sns:ap-southeast-2:{{ACCOUNT_ID}}:guardrail-budget-stop:*",
+        "arn:aws:sns:ap-southeast-2:{{ACCOUNT_ID}}:guardrail-fast-stop:*"
+      ]
+    },
+    {
+      "Sid": "ReadTheFastStopAlarmTags",
+      "Effect": "Allow",
+      "Action": "cloudwatch:ListTagsForResource",
+      "Resource": "arn:aws:cloudwatch:ap-southeast-2:{{ACCOUNT_ID}}:alarm:guardrail-fast-*"
+    },
+    {
+      "Sid": "ReadTheAnomalyMonitor",
+      "Effect": "Allow",
+      "Action": [
+        "ce:GetAnomalyMonitors",
+        "ce:ListTagsForResource"
+      ],
       "Resource": "*"
     }
   ]

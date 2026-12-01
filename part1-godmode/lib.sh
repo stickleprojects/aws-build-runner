@@ -72,3 +72,26 @@ into_member_account() {
     || { echo "Refusing: the session isn't in ${name}." >&2; return 1; }
   echo "account …${ACCT: -4}"
 }
+
+# budget_stop_roles_csv: the policy.yaml budget_stop roles that exist in this account, comma-separated, in
+# policy.yaml's order (the budget action rejects a role that doesn't exist). Run from part1-godmode.
+budget_stop_roles_csv() {
+  local roles=() role
+  for role in $(python3 -I -c "import yaml; print(' '.join(yaml.safe_load(open('policy.yaml'))['account_settings']['budget_stop']['roles']))"); do
+    if aws iam get-role --role-name "$role" >/dev/null 2>&1; then roles+=("$role"); fi
+  done
+  (IFS=,; echo "${roles[*]}")
+}
+
+# kill_switch_reserve: sets RESERVE to "true" if the kill switch can keep 2 reserved executions, else "false", and
+# UNRESERVED to the account's unreserved executions. Lambda keeps 100 unreserved, so that needs the headroom (#30
+# fix 6); a new account's limit is 10. Call it directly, not in $(...), or the variables stay in the subshell.
+kill_switch_reserve() {
+  local current
+  UNRESERVED="$(aws lambda get-account-settings --query AccountLimit.UnreservedConcurrentExecutions --output text)"
+  current="$(aws lambda get-function-concurrency --function-name guardrail-kill-switch \
+    --query ReservedConcurrentExecutions --output text 2>/dev/null || true)"
+  [[ "$current" =~ ^[0-9]+$ ]] || current=0
+  # shellcheck disable=SC2034  # RESERVE is read by the caller
+  if (( UNRESERVED + current - 2 >= 100 )); then RESERVE=true; else RESERVE=false; fi
+}

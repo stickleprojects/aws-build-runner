@@ -206,6 +206,7 @@ Resources:
             - iam:SetDefaultPolicyVersion
             - iam:TagPolicy
             - iam:ListPolicyTags
+            - iam:ListEntitiesForPolicy
             Resource:
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:policy/claude-assistant-policy
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:policy/claude-assistant-iam
@@ -228,6 +229,9 @@ Resources:
             - iam:ListAttachedUserPolicies
             - iam:ListUserPolicies
             - iam:ListGroupsForUser
+            - iam:GetUserPolicy
+            - iam:GetLoginProfile
+            - iam:ListUserTags
             Resource:
               Fn::Sub: arn:aws:iam::${AWS::AccountId}:user/${ClaudeUser}
           - Sid: CheckPolicies
@@ -261,6 +265,22 @@ Resources:
             Condition:
               StringEquals:
                 aws:RequestedRegion: ap-southeast-2
+          - Sid: ChangeGuardrailClaudeOnlyByChangeSet
+            Effect: Allow
+            Action:
+            - cloudformation:CreateChangeSet
+            - cloudformation:DescribeChangeSet
+            - cloudformation:ExecuteChangeSet
+            - cloudformation:DeleteChangeSet
+            - cloudformation:ListChangeSets
+            - cloudformation:DescribeStacks
+            - cloudformation:DescribeStackEvents
+            - cloudformation:GetTemplate
+            Resource:
+              Fn::Sub: arn:aws:cloudformation:ap-southeast-2:${AWS::AccountId}:stack/guardrail-claude/*
+            Condition:
+              'Null':
+                cloudformation:RoleArn: 'true'
   GuardrailsCheckRole:
     Type: AWS::IAM::Role
     DependsOn: GitHubOidc
@@ -293,9 +313,12 @@ Resources:
             Action:
             - budgets:ViewBudget
             - budgets:DescribeBudgetActionsForBudget
+            - budgets:DescribeBudgetAction
+            - budgets:ListTagsForResource
             Resource:
             - Fn::Sub: arn:aws:budgets::${AWS::AccountId}:budget/guardrail-monthly
             - Fn::Sub: arn:aws:budgets::${AWS::AccountId}:budget/guardrail-monthly-usage
+            - Fn::Sub: arn:aws:budgets::${AWS::AccountId}:budget/guardrail-monthly/action/*
           - Sid: ReadTheGuardrailPolicyAndRoles
             Effect: Allow
             Action:
@@ -303,6 +326,9 @@ Resources:
             - iam:GetPolicyVersion
             - iam:GetRole
             - iam:GetRolePolicy
+            - iam:ListEntitiesForPolicy
+            - iam:ListAttachedRolePolicies
+            - iam:ListRolePolicies
             Resource:
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:policy/guardrails/budget-stop
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/godmode/aws-build-runner-apply
@@ -316,13 +342,23 @@ Resources:
             Action:
             - lambda:GetFunctionConfiguration
             - lambda:GetFunctionConcurrency
+            - lambda:GetFunction
+            - lambda:GetPolicy
+            - lambda:GetFunctionCodeSigningConfig
+            - lambda:GetFunctionRecursionConfig
+            - lambda:GetRuntimeManagementConfig
+            - lambda:GetFunctionScalingConfig
             Resource:
             - Fn::Sub: arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:guardrail-kill-switch
             - Fn::Sub: arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:build-runner-launcher
             - Fn::Sub: arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:build-runner-webhook
           - Sid: ReadTheStopTopics
             Effect: Allow
-            Action: sns:ListSubscriptionsByTopic
+            Action:
+            - sns:ListSubscriptionsByTopic
+            - sns:GetTopicAttributes
+            - sns:ListTagsForResource
+            - sns:GetDataProtectionPolicy
             Resource:
             - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-budget-stop
             - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-fast-stop
@@ -343,6 +379,100 @@ Resources:
           - Sid: ReadTheAnomalySubscription
             Effect: Allow
             Action: ce:GetAnomalySubscriptions
+            Resource: '*'
+          - Sid: PreviewChangeSetsNeverExecute
+            Effect: Allow
+            Action:
+            - cloudformation:CreateChangeSet
+            - cloudformation:DescribeChangeSet
+            - cloudformation:DeleteChangeSet
+            - cloudformation:ListChangeSets
+            - cloudformation:GetTemplate
+            Resource:
+            - Fn::Sub: arn:aws:cloudformation:ap-southeast-2:${AWS::AccountId}:stack/guardrail-claude/*
+            - Fn::Sub: arn:aws:cloudformation:ap-southeast-2:${AWS::AccountId}:stack/guardrail-stops/*
+            Condition:
+              'Null':
+                cloudformation:RoleArn: 'true'
+          - Sid: ReadAndDriftCheckTheGuardrailStacks
+            Effect: Allow
+            Action:
+            - cloudformation:DescribeStacks
+            - cloudformation:DescribeStackEvents
+            - cloudformation:DetectStackDrift
+            - cloudformation:DescribeStackResourceDrifts
+            Resource:
+            - Fn::Sub: arn:aws:cloudformation:ap-southeast-2:${AWS::AccountId}:stack/guardrail-claude/*
+            - Fn::Sub: arn:aws:cloudformation:ap-southeast-2:${AWS::AccountId}:stack/guardrail-stops/*
+            - Fn::Sub: arn:aws:cloudformation:ap-southeast-2:${AWS::AccountId}:stack/guardrail-godmode/*
+          - Sid: DriftDetectionStatusHasNoResource
+            Effect: Allow
+            Action: cloudformation:DescribeStackDriftDetectionStatus
+            Resource: '*'
+          - Sid: ReadClaudesUserAndPolicies
+            Effect: Allow
+            Action:
+            - iam:GetPolicy
+            - iam:GetPolicyVersion
+            - iam:ListEntitiesForPolicy
+            - iam:GetUser
+            - iam:GetUserPolicy
+            - iam:ListGroupsForUser
+            - iam:ListAttachedUserPolicies
+            - iam:ListUserPolicies
+            - iam:GetLoginProfile
+            Resource:
+            - Fn::Sub: arn:aws:iam::${AWS::AccountId}:policy/claude-assistant-policy
+            - Fn::Sub: arn:aws:iam::${AWS::AccountId}:policy/claude-assistant-iam
+            - Fn::Sub: arn:aws:iam::${AWS::AccountId}:policy/guardrails/claude-boundary
+            - Fn::Sub: arn:aws:iam::${AWS::AccountId}:user/${ClaudeUser}
+          - Sid: ReadTheGitHubSignIn
+            Effect: Allow
+            Action: iam:GetOpenIDConnectProvider
+            Resource:
+              Fn::Sub: arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+          - Sid: SeeWhichStopTargetsExist
+            Effect: Allow
+            Action: iam:GetRole
+            Resource:
+              Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/claude/*
+          - Sid: LambdaAccountLimit
+            Effect: Allow
+            Action: lambda:GetAccountSettings
+            Resource: '*'
+          - Sid: ListLogGroups
+            Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource:
+              Fn::Sub: arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:*
+          - Sid: ReadTheKillSwitchLogs
+            Effect: Allow
+            Action:
+            - logs:ListTagsForResource
+            - logs:GetDataProtectionPolicy
+            - logs:DescribeIndexPolicies
+            Resource:
+              Fn::Sub: arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/guardrail-kill-switch*
+          - Sid: LogResourcePoliciesHaveNoResource
+            Effect: Allow
+            Action: logs:DescribeResourcePolicies
+            Resource: '*'
+          - Sid: ReadTheStopSubscriptions
+            Effect: Allow
+            Action: sns:GetSubscriptionAttributes
+            Resource:
+            - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-budget-stop:*
+            - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-fast-stop:*
+          - Sid: ReadTheFastStopAlarmTags
+            Effect: Allow
+            Action: cloudwatch:ListTagsForResource
+            Resource:
+              Fn::Sub: arn:aws:cloudwatch:ap-southeast-2:${AWS::AccountId}:alarm:guardrail-fast-*
+          - Sid: ReadTheAnomalyMonitor
+            Effect: Allow
+            Action:
+            - ce:GetAnomalyMonitors
+            - ce:ListTagsForResource
             Resource: '*'
   GuardrailsRole:
     Type: AWS::IAM::Role
@@ -380,9 +510,11 @@ Resources:
             - budgets:CreateBudgetAction
             - budgets:UpdateBudgetAction
             - budgets:DescribeBudgetAction
+            - budgets:ListTagsForResource
             Resource:
             - Fn::Sub: arn:aws:budgets::${AWS::AccountId}:budget/guardrail-monthly
             - Fn::Sub: arn:aws:budgets::${AWS::AccountId}:budget/guardrail-monthly/action/*
+            - Fn::Sub: arn:aws:budgets::${AWS::AccountId}:budget/guardrail-monthly-usage
           - Sid: ReadBudgetStopAndTheBoundary
             Effect: Allow
             Action:
@@ -438,6 +570,11 @@ Resources:
             - lambda:AddPermission
             - lambda:PutFunctionConcurrency
             - lambda:InvokeFunction
+            - lambda:GetPolicy
+            - lambda:GetFunctionCodeSigningConfig
+            - lambda:GetFunctionRecursionConfig
+            - lambda:GetRuntimeManagementConfig
+            - lambda:GetFunctionScalingConfig
             Resource:
               Fn::Sub: arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:guardrail-kill-switch
           - Sid: LambdaAccountLimit
@@ -449,6 +586,7 @@ Resources:
             Action:
             - logs:CreateLogGroup
             - logs:PutRetentionPolicy
+            - logs:ListTagsForResource
             Resource:
               Fn::Sub: arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/guardrail-kill-switch*
           - Sid: TheStopTopics
@@ -458,12 +596,17 @@ Resources:
             - sns:SetTopicAttributes
             - sns:Subscribe
             - sns:ListSubscriptionsByTopic
+            - sns:GetTopicAttributes
+            - sns:ListTagsForResource
+            - sns:GetDataProtectionPolicy
             Resource:
             - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-budget-stop
             - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-fast-stop
           - Sid: TheFastStopAlarms
             Effect: Allow
-            Action: cloudwatch:PutMetricAlarm
+            Action:
+            - cloudwatch:PutMetricAlarm
+            - cloudwatch:ListTagsForResource
             Resource:
               Fn::Sub: arn:aws:cloudwatch:ap-southeast-2:${AWS::AccountId}:alarm:guardrail-fast-*
           - Sid: ListTheAlarms
@@ -479,7 +622,38 @@ Resources:
             - ce:GetAnomalySubscriptions
             - ce:CreateAnomalySubscription
             - ce:UpdateAnomalySubscription
+            - ce:UpdateAnomalyMonitor
+            - ce:ListTagsForResource
             Resource: '*'
+          - Sid: ListLogGroups
+            Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource:
+              Fn::Sub: arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:*
+          - Sid: TheStopSubscriptions
+            Effect: Allow
+            Action:
+            - sns:GetSubscriptionAttributes
+            - sns:SetSubscriptionAttributes
+            Resource:
+            - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-budget-stop:*
+            - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-fast-stop:*
+          - Sid: ChangeGuardrailStopsOnlyByChangeSet
+            Effect: Allow
+            Action:
+            - cloudformation:CreateChangeSet
+            - cloudformation:DescribeChangeSet
+            - cloudformation:ExecuteChangeSet
+            - cloudformation:DeleteChangeSet
+            - cloudformation:ListChangeSets
+            - cloudformation:DescribeStacks
+            - cloudformation:DescribeStackEvents
+            - cloudformation:GetTemplate
+            Resource:
+              Fn::Sub: arn:aws:cloudformation:ap-southeast-2:${AWS::AccountId}:stack/guardrail-stops/*
+            Condition:
+              'Null':
+                cloudformation:RoleArn: 'true'
           - Sid: NeverWidenPermissions
             Effect: Deny
             Action:
