@@ -48,6 +48,10 @@ its own member account, **build-runner**, in the organization's OU `spend-capped
 | **kieron-wray-team management** | The organization: SCPs, the org budget stop, centralized root access. CloudShell admin sessions reach build-runner through `OrganizationAccountAccessRole` | Kieron only: `part1-godmode/setup-build-runner-admin.sh` and the org scripts |
 | **identity delegated admin** (…1784) | The organization's sign-in. The old runner and Claude's old user stay until the teardown ([#110](https://github.com/stickleprojects/aws-build-runner/issues/110)) | Kieron |
 
+**Signing in to the console:** https://signin.aws.amazon.com → **GitHub** (not root, not an IAM user, not AWS Builder
+ID), then pick the account on the "AWS sign-ins" screen: the **management account** for CloudShell admin work. Region
+Asia Pacific (Sydney). There's no root password: GitHub is the identity. Details: [CHECKLIST.md](part1-godmode/CHECKLIST.md#1-sign-in-to-aws).
+
 Rebuilding build-runner from nothing is one command per side:
 [part1-godmode/README.md](part1-godmode/README.md#rebuilding-the-build-runner-account-17).
 
