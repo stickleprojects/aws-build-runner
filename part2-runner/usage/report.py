@@ -70,11 +70,11 @@ def heavy_share(t: dict) -> float:
 
 
 def projection(month: dict, week: dict, now: dt.datetime) -> float:
-    """Month so far, plus the last 7 days' daily rate for the rest of the month."""
+    """Month so far, plus the last 7 days' daily rate for the rest of the month. The week is always the 7 days
+    before now (main()), across a month boundary too, so its rate is over 7 days, whatever the date."""
     days = calendar.monthrange(now.year, now.month)[1]
     elapsed = (now - now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)).total_seconds() / 86400
-    window = min(7.0, max(elapsed, 1 / 24))
-    return month["usd"] + week["usd"] / window * (days - elapsed)
+    return month["usd"] + week["usd"] / 7 * (days - elapsed)
 
 
 def alerts(month: dict, week: dict, projected: float) -> list[dict]:

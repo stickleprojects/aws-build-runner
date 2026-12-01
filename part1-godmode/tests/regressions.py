@@ -1934,6 +1934,22 @@ def drift_detection_has_its_companions(docs=None):
     return problems
 
 
+@rule("2026-12-01 (#131, #132): on 1 December the usage report projected US$114 for the month and opened both "
+      "budget alerts, when the last 7 days had cost US$3.33 (≈US$15 a month). projection() divided the week's spend by "
+      "the days gone in the month (0.9) instead of the week's 7, so days 1-6 of every month over-projected.")
+def usage_projection_uses_the_weeks_seven_days(report=None):
+    if report is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("usage_report", P2 / "usage" / "report.py")
+        report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(report)
+    import datetime as dt
+    now = dt.datetime(2026, 12, 1, 21, 10, tzinfo=dt.timezone.utc)
+    p = report.projection({"usd": 0.16, "hours": 0, "by_class": {}}, {"usd": 3.33, "hours": 0, "by_class": {}}, now)
+    want = 0.16 + 3.33 / 7 * (31 - (21 + 10 / 60) / 24)
+    return [] if abs(p - want) < 0.01 else [f"1 Dec with US$3.33 in the last 7 days projects US${p:.2f}, not ≈US${want:.2f}"]
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}

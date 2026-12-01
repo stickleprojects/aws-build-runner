@@ -44,9 +44,9 @@ now = dt.datetime(2026, 11, 16, 0, 0, tzinfo=dt.timezone.utc)   # 15 days into a
 flat = {"usd": 7.0, "hours": 0, "by_class": {}}                    # US$1/day for the last 7 days
 p = report.projection({"usd": 15.0, "hours": 0, "by_class": {}}, flat, now)
 check("projection: month so far + 7-day rate for the rest", abs(p - (15 + 15)) < 1e-6, f"{p}")
-early = dt.datetime(2026, 11, 2, 0, 0, tzinfo=dt.timezone.utc)    # 1 day in: rate over 1 day, not 7
-p = report.projection({"usd": 2.0, "hours": 0, "by_class": {}}, {"usd": 2.0, "hours": 0, "by_class": {}}, early)
-check("projection: early in the month, the rate is over the days so far", abs(p - (2 + 2 * 29)) < 1e-6, f"{p}")
+early = dt.datetime(2026, 11, 2, 0, 0, tzinfo=dt.timezone.utc)    # 1 day in; the week reaches back into October
+p = report.projection({"usd": 1.0, "hours": 0, "by_class": {}}, flat, early)
+check("projection: early in the month, the week's rate is still over its 7 days", abs(p - (1 + 29)) < 1e-6, f"{p}")
 
 heavy_week = {"hours": 40, "usd": 5, "by_class": {"heavy": {"hours": 30, "usd": 4}, "light": {"hours": 10, "usd": 1}}}
 light_week = {"hours": 40, "usd": 5, "by_class": {"heavy": {"hours": 10, "usd": 2}, "light": {"hours": 30, "usd": 3}}}
