@@ -440,29 +440,29 @@ Resources:
             Effect: Allow
             Action: lambda:GetAccountSettings
             Resource: '*'
-          - Sid: ListLogGroups
+          - Sid: ListLogGroupsHasNoResource
             Effect: Allow
             Action: logs:DescribeLogGroups
-            Resource:
-              Fn::Sub: arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:*
+            Resource: '*'
           - Sid: ReadTheKillSwitchLogs
             Effect: Allow
             Action:
             - logs:ListTagsForResource
             - logs:GetDataProtectionPolicy
-            - logs:DescribeIndexPolicies
             Resource:
               Fn::Sub: arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/guardrail-kill-switch*
+          - Sid: LogIndexPoliciesHaveNoResource
+            Effect: Allow
+            Action: logs:DescribeIndexPolicies
+            Resource: '*'
           - Sid: LogResourcePoliciesHaveNoResource
             Effect: Allow
             Action: logs:DescribeResourcePolicies
             Resource: '*'
-          - Sid: ReadTheStopSubscriptions
+          - Sid: ReadSubscriptionsHasNoResource
             Effect: Allow
             Action: sns:GetSubscriptionAttributes
-            Resource:
-            - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-budget-stop:*
-            - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-fast-stop:*
+            Resource: '*'
           - Sid: ReadTheFastStopAlarmTags
             Effect: Allow
             Action: cloudwatch:ListTagsForResource
@@ -625,19 +625,14 @@ Resources:
             - ce:UpdateAnomalyMonitor
             - ce:ListTagsForResource
             Resource: '*'
-          - Sid: ListLogGroups
+          - Sid: ListLogGroupsHasNoResource
             Effect: Allow
             Action: logs:DescribeLogGroups
-            Resource:
-              Fn::Sub: arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:*
-          - Sid: TheStopSubscriptions
+            Resource: '*'
+          - Sid: ReadTheStopSubscriptionsHasNoResource
             Effect: Allow
-            Action:
-            - sns:GetSubscriptionAttributes
-            - sns:SetSubscriptionAttributes
-            Resource:
-            - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-budget-stop:*
-            - Fn::Sub: arn:aws:sns:ap-southeast-2:${AWS::AccountId}:guardrail-fast-stop:*
+            Action: sns:GetSubscriptionAttributes
+            Resource: '*'
           - Sid: ChangeGuardrailStopsOnlyByChangeSet
             Effect: Allow
             Action:

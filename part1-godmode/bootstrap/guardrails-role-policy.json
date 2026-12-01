@@ -166,22 +166,16 @@
       "Resource": "*"
     },
     {
-      "Sid": "ListLogGroups",
+      "Sid": "ListLogGroupsHasNoResource",
       "Effect": "Allow",
       "Action": "logs:DescribeLogGroups",
-      "Resource": "arn:aws:logs:ap-southeast-2:{{ACCOUNT_ID}}:log-group:*"
+      "Resource": "*"
     },
     {
-      "Sid": "TheStopSubscriptions",
+      "Sid": "ReadTheStopSubscriptionsHasNoResource",
       "Effect": "Allow",
-      "Action": [
-        "sns:GetSubscriptionAttributes",
-        "sns:SetSubscriptionAttributes"
-      ],
-      "Resource": [
-        "arn:aws:sns:ap-southeast-2:{{ACCOUNT_ID}}:guardrail-budget-stop:*",
-        "arn:aws:sns:ap-southeast-2:{{ACCOUNT_ID}}:guardrail-fast-stop:*"
-      ]
+      "Action": "sns:GetSubscriptionAttributes",
+      "Resource": "*"
     },
     {
       "Sid": "ChangeGuardrailStopsOnlyByChangeSet",
