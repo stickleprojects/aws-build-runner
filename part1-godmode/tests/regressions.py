@@ -1950,6 +1950,21 @@ def usage_projection_uses_the_weeks_seven_days(report=None):
     return [] if abs(p - want) < 0.01 else [f"1 Dec with US$3.33 in the last 7 days projects US${p:.2f}, not ≈US${want:.2f}"]
 
 
+@rule("2026-12-02 (the cut-over, #107): set-github-secrets.sh --runner refused with \"guardrail-stops has no "
+      "AlertEmail (got ****)\": the parameter is NoEcho, so describe-stacks never shows it, and the test's stand-in "
+      "returned a plain address.")
+def scripts_never_read_a_noecho_parameter(scripts=None):
+    import yaml
+    noecho = set()
+    for stack in (P1 / "out" / "stacks").glob("*.yaml"):
+        doc = yaml.safe_load(stack.read_text().replace("!", ""))  # tags like !Ref don't matter here
+        noecho |= {k for k, v in (doc.get("Parameters") or {}).items() if v.get("NoEcho")}
+    scripts = scripts if scripts is not None else {p.name: p.read_text() for p in SHELL_SCRIPTS}
+    reads = re.compile(r"param\s+\S+\s+(\w+)|ParameterKey=='(\w+)'\]\.ParameterValue")
+    return [f"{name} reads NoEcho parameter {m.group(1) or m.group(2)} (describe-stacks shows ****)"
+            for name, text in scripts.items() for m in reads.finditer(text) if (m.group(1) or m.group(2)) in noecho]
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}

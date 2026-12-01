@@ -11,7 +11,7 @@
 #   1. refuses unless gh is a person: Claude's App can't write secrets, and shouldn't.
 #   2. reads build-runner with Claude's own (read-only here) credentials, and refuses unless they are that account's.
 #   3. takes each value from what is live: the account and user from config.py (checked against guardrail-claude),
-#      the alert email from guardrail-stops, each role ARN from IAM. A role that doesn't exist stops it before
+#      the alert email from the fast-stop topic's subscription, each role ARN from IAM. A role that doesn't exist stops it before
 #      any secret is set, so an environment is never half pointed at one account and half at the other.
 #   4. sets the secrets, each value through stdin (not on the command line), then starts guardrails-check.
 # Free: GitHub secrets and the check run cost nothing; the AWS calls are reads.
@@ -56,8 +56,12 @@ param() {  # param STACK KEY
 stack_user="$(param guardrail-claude ClaudeUser)"
 [[ "$stack_user" == "$USER_NAME" ]] \
   || { echo "Refusing: guardrail-claude's user is ${stack_user}, config.py says ${USER_NAME}." >&2; exit 2; }
-ALERT="$(param guardrail-stops AlertEmail)"
-[[ "$ALERT" == *@*.* ]] || { echo "Refusing: guardrail-stops has no AlertEmail (got ${ALERT}). Run setup-build-runner-admin.sh." >&2; exit 2; }
+# The alert email: the fast-stop topic's email subscription, which guardrail-stops made from its AlertEmail
+# parameter. Not the parameter itself: it's NoEcho, so describe-stacks shows **** (2026-12-02, the cut-over).
+ALERT="$(aws sns list-subscriptions-by-topic --topic-arn "arn:aws:sns:${REGION}:${ACCT}:guardrail-fast-stop" \
+  --query "Subscriptions[?Protocol=='email'].Endpoint | [0]" --output text)"
+[[ "$ALERT" =~ ^[^@[:space:]*]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] \
+  || { echo "Refusing: no alert email subscribed to guardrail-fast-stop (got ${ALERT}). Run setup-build-runner-admin.sh." >&2; exit 2; }
 role() {  # role NAME: its ARN, which must be in this account
   local arn
   arn="$(aws iam get-role --role-name "$1" --query Role.Arn --output text 2>/dev/null || true)"
