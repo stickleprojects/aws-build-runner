@@ -400,6 +400,7 @@ Resources:
             - cloudformation:DescribeStacks
             - cloudformation:DescribeStackEvents
             - cloudformation:DetectStackDrift
+            - cloudformation:DetectStackResourceDrift
             - cloudformation:DescribeStackResourceDrifts
             Resource:
             - Fn::Sub: arn:aws:cloudformation:ap-southeast-2:${AWS::AccountId}:stack/guardrail-claude/*
