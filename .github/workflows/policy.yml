@@ -145,6 +145,9 @@ jobs:
       - name: Guardrails drift check tests (offline)
         run: python3 -I part1-godmode/tests/test_guardrails_check.py
 
+      - name: GitHub secrets script tests (offline, #105)
+        run: python3 -I part1-godmode/tests/test_set_github_secrets.py
+
       - name: Change sets on the guardrail stacks (#102)
         run: python3 -I part1-godmode/tests/test_stack_change_set.py
 

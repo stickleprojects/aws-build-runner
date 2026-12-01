@@ -88,7 +88,13 @@ deploy guardrail-godmode "ClaudeUser=${USER_NAME}"
 deploy guardrail-claude "ClaudeUser=${USER_NAME}"
 
 roles_csv="$(budget_stop_roles_csv)"
-echo "budget stop covers Claude's user$( [[ -n "$roles_csv" ]] && echo " and ${roles_csv}" ) (roles that don't exist yet are skipped; rerun after #106)"
+echo "budget stop covers Claude's user$( [[ -n "$roles_csv" ]] && echo " and ${roles_csv}" )"
+skipped=()
+for role in $(python3 -I -c "import yaml; print(' '.join(yaml.safe_load(open('policy.yaml'))['account_settings']['budget_stop']['roles']))"); do
+  [[ ",${roles_csv}," == *",${role},"* ]] || skipped+=("$role")
+done
+(( ${#skipped[@]} == 0 )) \
+  || echo "not yet: ${skipped[*]} (no such role yet: run part2-runner/move/setup-build-runner.sh, then this again)"
 kill_switch_reserve
 # shellcheck disable=SC2153  # RESERVE is set by kill_switch_reserve (lib.sh)
 reserve="$RESERVE"
@@ -97,7 +103,7 @@ deploy guardrail-stops "ClaudeUser=${USER_NAME}" "AlertEmail=${ALERT}" "StopRole
   "ReserveKillSwitchConcurrency=${reserve}"
 
 echo "== 5. what's next"
-echo "GitHub secrets for ${NAME} (#105):"
+echo "GitHub secrets for ${NAME} (#105): on the laptop, part1-godmode/set-github-secrets.sh sets them from these:"
 aws cloudformation describe-stacks --stack-name guardrail-godmode \
   --query 'Stacks[0].Outputs[].[Description,OutputValue]' --output text | sed 's/^/  /'
 topic="arn:aws:sns:${REGION}:${ACCT}:guardrail-fast-stop"
