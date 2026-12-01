@@ -26,7 +26,7 @@ RULES = []
 # page shows, and start drift detection. None of them changes a resource; executing a change set stays forbidden
 # (pipeline_stacks_change_only_by_change_set).
 INERT_CHECK_ACTIONS = {"cloudformation:CreateChangeSet", "cloudformation:DeleteChangeSet",
-                       "cloudformation:DetectStackDrift"}
+                       "cloudformation:DetectStackDrift", "cloudformation:DetectStackResourceDrift"}
 
 
 def rule(incident):
@@ -1874,7 +1874,7 @@ def rollback_is_spellbound3d_light(texts=None):
 def pipeline_stacks_change_only_by_change_set(docs=None):
     problems = []
     allowed = {"CreateChangeSet", "DescribeChangeSet", "ExecuteChangeSet", "DeleteChangeSet", "ListChangeSets",
-               "DescribeStacks", "DescribeStackEvents", "GetTemplate", "DetectStackDrift",
+               "DescribeStacks", "DescribeStackEvents", "GetTemplate", "DetectStackDrift", "DetectStackResourceDrift",
                "DescribeStackResourceDrifts", "DescribeStackDriftDetectionStatus"}
     own = {"apply-role-policy.json": {"guardrail-claude"}, "guardrails-role-policy.json": {"guardrail-stops"},
            "guardrails-check-role-policy.json": {"guardrail-claude", "guardrail-stops", "guardrail-godmode"}}
@@ -1906,6 +1906,31 @@ def pipeline_stacks_change_only_by_change_set(docs=None):
         size = len((P1 / "out" / "stacks" / f"{stack}.yaml").read_bytes())
         if size > 51200:
             problems.append(f"out/stacks/{stack}.yaml is {size} bytes; a change set takes 51,200 inline")
+    return problems
+
+
+@rule("2026-12-01 (#102): the first guardrails-check run against build-runner failed with AccessDenied, because the "
+      "check role had cloudformation:DetectStackDrift but not DetectStackResourceDrift, which CloudFormation checks "
+      "for the same call. Nothing offline caught it: the tests check our own list, not what AWS asks for.")
+def drift_detection_has_its_companions(docs=None):
+    # Each action a role uses, with the others AWS needs for it to work (from the API reference and the run above).
+    needs = {"cloudformation:DetectStackDrift": {"cloudformation:DetectStackResourceDrift",
+                                                 "cloudformation:DescribeStackResourceDrifts",
+                                                 "cloudformation:DescribeStackDriftDetectionStatus"}}
+    names = ("apply-role-policy.json", "guardrails-role-policy.json", "guardrails-check-role-policy.json")
+    docs = docs or {name: json.loads((P1 / "bootstrap" / name).read_text()) for name in names}
+    problems = []
+    for name, pol in docs.items():
+        granted = {}  # action -> resources
+        for st in pol["Statement"]:
+            if st["Effect"] != "Allow":
+                continue
+            for a in [st["Action"]] if isinstance(st["Action"], str) else st["Action"]:
+                granted.setdefault(a, set()).update([st["Resource"]] if isinstance(st["Resource"], str) else st["Resource"])
+        for action, companions in needs.items():
+            for c in sorted(companions):
+                if action in granted and not ({"*"} & granted.get(c, set()) or granted[action] <= granted.get(c, set())):
+                    problems.append(f"{name}: {action} without {c} on the same stacks")
     return problems
 
 
