@@ -42,13 +42,26 @@ elif cmd == "ec2 describe-images":
     if "--image-ids" in a: print("\t".join(s["snapshots"][val("--image-ids")]))
     else: print("\t".join(s["images"]))
 elif cmd == "ssm describe-parameters": print("\t".join(s["params"]))
+elif cmd == "ssm delete-parameter":
+    if val("--name") not in s["params"]:
+        sys.stderr.write("An error occurred (ParameterNotFound)\n"); sys.exit(254)
+    s["params"].remove(val("--name")); json.dump(s, open(os.environ["SCENARIO"], "w"))
 elif cmd == "iam get-role": sys.exit(0 if val("--role-name") in s["roles"] else 254)
 elif cmd == "iam list-instance-profiles-for-role": print(val("--role-name") if val("--role-name") in s["profiles_for"] else "")
 elif cmd == "iam list-role-policies": print("inline")
 elif cmd == "iam list-attached-role-policies": print("")
 elif cmd == "ec2 describe-security-groups": print(s.get("sg", "None"))
 '''
-FAKE_DEPLOY = '#!/usr/bin/env bash\necho "deploy.sh $*" >> "$CALLS"\n'
+# Deleting the stacks also deletes the parameters they own (stack_params), as CloudFormation does.
+FAKE_DEPLOY = r'''#!/usr/bin/env bash
+echo "deploy.sh $*" >> "$CALLS"
+[[ "$*" == "--delete" ]] && python3 -I -c '
+import json, os
+p = os.environ["SCENARIO"]; s = json.load(open(p))
+s["params"] = [x for x in s["params"] if x not in s.get("stack_params", [])]
+json.dump(s, open(p, "w"))'
+exit 0
+'''
 
 
 def run(scenario, args=()):
@@ -101,6 +114,11 @@ check("the bake security group and every /build/ parameter go",
       any("delete-security-group --group-id sg-1" in c for c in calls)
       and sum("ssm delete-parameter" in c for c in calls) == 2, calls)
 
+rc, out, calls = run({"params": ["/build/github/app-id", "/build/runner/ami-id", "/build/runner/webhook-url"],
+                     "stack_params": ["/build/runner/webhook-url"]}, ["--delete-runner"])
+check("a parameter the stacks owned, gone with them, isn't deleted again (2026-11-30)",
+      rc == 0 and not any("delete-parameter --name /build/runner/webhook-url" in c for c in calls)
+      and sum("ssm delete-parameter" in c for c in calls) == 2, out)
 rc, out, calls = run({"schedule": "ENABLED"}, ["--delete-runner"])
 check("refuses when the schedule is ENABLED (the runner is live), before any change",
       rc != 0 and not changes(calls) and "live" in out, out)

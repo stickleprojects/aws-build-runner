@@ -126,7 +126,7 @@ One command per step, each idempotent, so the account can be rebuilt from nothin
 |---|---|---|
 | 1 | CloudShell, management account | `export AWS_CLAUDE_USER=… AWS_ALERT_EMAIL=…; cd ~/aws-build-runner && git pull && part1-godmode/setup-build-runner-admin.sh`: the account (#103), the guardrail stacks (#104) and Claude's access key (#105), each idempotent. Confirm the alert email the first time |
 | 2 | Kieron, laptop terminal of his own | `aws configure --profile build-runner` with the two values step 1 printed, only when it made a new key |
-| 3 | Claude, laptop | `part2-runner/move/setup-build-runner.sh`: parameters, artifacts, image, runner stack (schedule off), pipeline roles, job records (#106) |
+| 3 | Claude, laptop | `part2-runner/move/setup-build-runner.sh`: parameters, artifacts, image, runner stack (schedule off), pipeline roles, job records (#106), with each step's time. `--image` rebakes the image alone |
 | 4 | CloudShell, management account | step 1's command again, so the budget stop covers the runner's roles |
 | 5 | Kieron, laptop terminal of his own | `part1-godmode/set-github-secrets.sh`: the secrets of the `aws`, `aws-rollback`, `guardrails` and `guardrails-check` environments, read from what is live in build-runner, then a guardrails-check run (#105). `--dry-run` first shows them. At the cut-over (#107), `--runner` adds `ami`, `usage` and `curfew` |
 

@@ -85,6 +85,11 @@ sg="$(aws ec2 describe-security-groups --filters "Name=group-name,Values=${SG_NA
 if [[ -n "$sg" && "$sg" != None ]]; then aws ec2 delete-security-group --group-id "$sg"; echo "deleted ${sg}"; else echo "not there"; fi
 
 echo "== 5. SSM /build/*"
+# Listed again: deleting the stacks (step 1) removed the parameters they own, and deleting one that's gone fails
+# (2026-11-30, the rebuild test).
+params="$(aws ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Values=/build/ \
+  --query 'Parameters[].Name' --output text)"
 for p in $params; do aws ssm delete-parameter --name "$p"; echo "deleted ${p}"; done
+[[ -n "$params" ]] || echo "none left"
 
 echo "Done. Kieron's half next: part1-godmode/teardown-build-runner-admin.sh --delete-guardrails"

@@ -2036,6 +2036,76 @@ def usage_warnings_reach_kieron_on_telegram(workflow=None):
     return problems
 
 
+@rule("2026-11-30 (#121, the rebuild test): teardown-build-runner.sh listed the /build/ parameters before deleting "
+      "the stacks, which deleted the ones they owned, so step 5 failed deleting a parameter that was gone.")
+def teardown_lists_parameters_after_the_stacks_go(text=None):
+    text = text if text is not None else (P2 / "move" / "teardown-build-runner.sh").read_text()
+    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    stacks, delete = code.find("stack/deploy.sh --delete"), code.find("ssm delete-parameter")
+    listing = code.rfind("ssm describe-parameters", 0, delete)
+    if stacks < 0 or delete < 0:
+        return ["teardown-build-runner.sh no longer deletes the stacks or the parameters; update this rule"]
+    return [] if stacks < listing < delete else ["teardown-build-runner.sh deletes the parameters it listed before "
+                                                 "the stacks went; list them again after"]
+
+
+@rule("2026-11-30 (#121): make-claude-access-key.sh printed Claude's secret access key in the middle of "
+      "setup-build-runner-admin.sh's output, which Kieron pastes into chat whole.")
+def access_key_secret_comes_last_below_a_cut_line(text=None):
+    text = text if text is not None else (P1 / "make-claude-access-key.sh").read_text()
+    msg = text.split('echo "== 5. onto the laptop"', 1)[-1]
+    cut, secret = msg.find("${CUT_LINE}"), msg.find("${secret}")
+    if cut < 0 or not (0 < cut < secret) or "aws configure" in msg[cut:]:
+        return ["make-claude-access-key.sh: the secret must come after ${CUT_LINE}, with only its box below it"]
+    return []
+
+
+@rule("2026-11-30 (#121): the smoke test failed a new image once on Firefox reporting no WebGL 2, and the same image "
+      "passed on the rerun, so the setup stopped for a flaky check.")
+def smoke_test_gives_firefox_webgl_a_second_try(text=None):
+    import tempfile
+    text = text if text is not None else (P2 / "ami" / "smoke-test.sh").read_text()
+    try:
+        script = text.split("cat > /tmp/browsers.py <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    except IndexError:
+        return ["smoke-test.sh no longer writes /tmp/browsers.py; update this rule"]
+    # A stand-in Playwright: the first launch of each browser draws nothing, the second draws WebGL 2.
+    fake = (
+        "class Page:\n    def __init__(s, gl): s.gl = gl\n    def evaluate(s, js): return s.gl\n"
+        "class Browser:\n    def __init__(s, gl): s.gl, s.version = gl, '1'\n"
+        "    def new_page(s): return Page(s.gl)\n    def close(s): pass\n"
+        "class Kind:\n    def __init__(s): s.n = 0\n"
+        "    def launch(s, **k): s.n += 1; return Browser('WebGL 2.0' if s.n > 1 else None)\n"
+        "class P:\n    def __init__(s): s.firefox, s.chromium, s.webkit = Kind(), Kind(), Kind()\n"
+        "    def __enter__(s): return s\n    def __exit__(s, *a): pass\n"
+        "def sync_playwright(): return P()\n")
+    problems = []
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "playwright").mkdir()
+        (Path(d) / "playwright" / "__init__.py").write_text("")
+        (Path(d) / "playwright" / "sync_api.py").write_text(fake)
+        (Path(d) / "browsers.py").write_text(script)
+        for browser, want in (("firefox", 0), ("chromium", 1)):
+            r = subprocess.run([sys.executable, "-S", str(Path(d) / "browsers.py"), browser], cwd=d,
+                               capture_output=True, text=True, env={"PYTHONPATH": d})
+            if r.returncode != want:
+                problems.append(f"browsers.py {browser}: exit {r.returncode} when only the second launch draws "
+                                f"(want {want}: {'one retry' if want == 0 else 'no retry'}) {r.stderr[-200:]}")
+    return problems
+
+
+@rule("2026-11-30 (#121): after the flaky smoke test, rerunning setup-build-runner.sh would have baked a whole new "
+      "image (10-15 min) instead of testing the candidate again, and no step's time was recorded.")
+def setup_retests_the_candidate_and_times_its_steps(text=None):
+    text = text if text is not None else (P2 / "move" / "setup-build-runner.sh").read_text()
+    problems = []
+    if 'ami/smoke-test.sh "$candidate"' not in text:
+        problems.append("setup-build-runner.sh doesn't smoke-test an existing candidate before baking again")
+    if not re.search(r"^timings$", text, re.M) or "--image)" not in text:
+        problems.append("setup-build-runner.sh must print its step timings and offer --image")
+    return problems
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}
