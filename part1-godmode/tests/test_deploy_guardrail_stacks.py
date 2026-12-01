@@ -124,6 +124,10 @@ rc, out, calls = run({"roles": ["build-runner-launcher", "build-runner-bake"]})
 check("StopRoles lists only the budget_stop roles that exist, in policy.yaml's order",
       "StopRoles=build-runner-bake,build-runner-launcher " in deploy_line(calls, "guardrail-stops") + " ",
       deploy_line(calls, "guardrail-stops"))
+check("it names only the role that's missing (2026-12-01: a fixed 'roles that don't exist yet' note read as if "
+      "all three were missing)", "not yet: build-runner-ami-ci (" in out and "build-runner-bake (" not in out, out)
+rc, out, calls = run({"roles": ["build-runner-launcher", "build-runner-bake", "build-runner-ami-ci"]})
+check("with every stop role there, no 'not yet' line", rc == 0 and "not yet" not in out, out)
 rc, out, calls = run({"unreserved": 10})
 check("a new account's limit of 10: no reservation (deploy would fail)",
       rc == 0 and "ReserveKillSwitchConcurrency=false" in deploy_line(calls, "guardrail-stops") and "rerun once" in out, out)
