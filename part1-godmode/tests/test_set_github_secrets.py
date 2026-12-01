@@ -41,6 +41,8 @@ elif cmd == "cloudformation describe-stacks":
     q = val("--query")
     key = q.split("ParameterKey=='")[1].split("'")[0]
     print(s.get("params", {}).get(val("--stack-name"), {}).get(key, "None"))
+elif cmd == "sns list-subscriptions-by-topic":
+    print(s.get("alert_email", "alerts@example.com"))
 elif cmd == "iam get-role":
     name = val("--role-name")
     if name in s.get("missing", []):
@@ -64,8 +66,9 @@ if a[:2] == ["api", "user"]:
     print(s["login"])
 '''
 
+# AlertEmail is NoEcho: describe-stacks shows **** (2026-12-02).
 PARAMS = {"guardrail-claude": {"ClaudeUser": "claude-test-user"},
-          "guardrail-stops": {"AlertEmail": "alerts@example.com", "ClaudeUser": "claude-test-user"}}
+          "guardrail-stops": {"AlertEmail": "****", "ClaudeUser": "claude-test-user"}}
 
 
 def run(*args, scenario=None, env_extra=None):
@@ -131,8 +134,10 @@ rc, out, calls = run(scenario={"role_account": "999999999999"})
 check("a role ARN in another account: refused, nothing set", rc != 0 and not secrets_set(calls), out)
 rc, out, calls = run(scenario={"params": {**PARAMS, "guardrail-claude": {"ClaudeUser": "someone-else"}}})
 check("guardrail-claude's user isn't config's: refused, nothing set", rc == 2 and not secrets_set(calls), out)
-rc, out, calls = run(scenario={"params": {**PARAMS, "guardrail-stops": {}}})
-check("no alert email on guardrail-stops: refused, nothing set", rc == 2 and not secrets_set(calls), out)
+rc, out, calls = run(scenario={"alert_email": "None"})
+check("no email subscribed to the fast-stop topic: refused, nothing set", rc == 2 and not secrets_set(calls), out)
+rc, out, calls = run(scenario={"alert_email": "****"})
+check("a masked value is never taken for the email", rc == 2 and not secrets_set(calls), out)
 rc, out, calls = run("--runner", scenario={"missing": ["build-runner-curfew"]})
 check("--runner with a runner role missing: refused, nothing set (not even the first four)",
       rc != 0 and not secrets_set(calls), out)
@@ -156,7 +161,7 @@ check("values: account, user, email and ARNs from live",
 check("values go through stdin, never --body", not any("--body" in c for c in calls))
 check("then starts guardrails-check on main, once",
       sum(c.startswith("gh workflow run guardrails-check.yml") and "--ref main" in c for c in calls) == 1, calls)
-check("no AWS call changes anything", all(c.split()[2].startswith(("get-", "describe-")) for c in calls if c.startswith("aws ")),
+check("no AWS call changes anything", all(c.split()[2].startswith(("get-", "describe-", "list-")) for c in calls if c.startswith("aws ")),
       [c for c in calls if c.startswith("aws ")])
 
 rc, out, calls = run("--runner")
