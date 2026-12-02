@@ -113,6 +113,8 @@ stack parameter `Pools`.
 - ~~Which AWS account hosts the build machine?~~ **Decided 2026-11-16: the identity delegated admin account**,
   where Claude's IAM user is. Moving it to its own member account is tech debt, deferred until there's a budget
   line for another account: [#17](https://github.com/stickleprojects/aws-build-runner/issues/17).
+  **Moved:** since the cut-over on 2026-12-02 ([#107](https://github.com/stickleprojects/aws-build-runner/issues/107)), its own
+  member account, build-runner (the readme's "Accounts").
 - Is `~/.cache/godot` + the install dir enough for `install-godot.sh` to skip the download,
   or does the AMI also need the export templates?
 - Does `claude-code-action` need Node/Bun preinstalled, or does it bring its own?

@@ -26,6 +26,9 @@ Scale every monthly figure linearly if real use is lighter.
 
 ## Part 2: where the runner runs
 
+Since the cut-over on 2026-12-02 (#107) the runner bills in the build-runner account. Until the teardown (#110) the identity
+account keeps its old image's snapshot, ≈ US$0.60–0.80 a month more; nothing else there runs.
+
 | Option | Unit price | Est. per month | Notes |
 |---|---|---|---|
 | **A1. EC2 on demand per job, t3.large** (2 vCPU, 8 GiB) | US$0.1056/h + US$0.005/h public IPv4 | **≈ US$33** | Recommended starting point; no workflow changes |

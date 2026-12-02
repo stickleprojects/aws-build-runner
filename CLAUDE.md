@@ -6,9 +6,13 @@ Read [readme.md](readme.md) first; costs in [PRICING.md](PRICING.md).
 
 ## How Claude works in AWS
 
-- Home region **ap-southeast-2 (Sydney)**. The default CLI profile is Claude's IAM user. The account id
-  and user name are **not in this public repo**: `part1-godmode/config.py` reads them from the environment,
-  `.env.local` (git-ignored) or GitHub repo variables. Never commit them or print them in CI. What it may do is exactly
+- Home region **ap-southeast-2 (Sydney)**. Since the cut-over on 2026-12-02 (#107) the runner, the guardrail stacks and Claude's
+  IAM user live in the member account **build-runner**: select it with
+  `eval "$(AWS_TARGET=build-runner python3 -I part1-godmode/config.py --env)"` (profile `build-runner`,
+  `.env.build-runner.local`). The default profile is Claude's old user in the identity delegated admin account,
+  which keeps only the old runner until the teardown (#110). The accounts are described in the readme's "Accounts".
+  The account ids and user name are **not in this public repo**: `part1-godmode/config.py` reads them from the
+  environment, the git-ignored env files or GitHub repo variables. Never commit them or print them in CI. What it may do is exactly
   [part1-godmode/POLICY.md](part1-godmode/POLICY.md), generated from
   [part1-godmode/policy.yaml](part1-godmode/policy.yaml).
 - Kieron asks Claude to do whatever he needs in AWS, and expects advice on best practice,

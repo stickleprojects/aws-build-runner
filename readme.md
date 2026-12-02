@@ -36,6 +36,25 @@ AMI rather than Docker. AWS's own option, CodeBuild-hosted runners, was ruled ou
 contain `${{ github.run_id }}`, which the repo's `SDLC_RUNNER` variable can't hold without editing
 the synced workflows.
 
+## Accounts
+
+Since the cut-over on 2026-12-02 ([#107](https://github.com/stickleprojects/aws-build-runner/issues/107)), everything here runs in
+its own member account, **build-runner**, in the organization's OU `spend-capped`
+([#17](https://github.com/stickleprojects/aws-build-runner/issues/17)). The identity account holds identity only.
+
+| Account | What's there | Who changes it, and how |
+|---|---|---|
+| **build-runner** (…8293) | The runner (stacks `build-runner`, `build-runner-artifacts`, its image), the guardrail stacks (`guardrail-godmode`, `guardrail-claude`, `guardrail-stops`) and Claude's IAM user | Claude, within [POLICY.md](part1-godmode/POLICY.md); the apply, guardrails and guardrails-check workflows, after Kieron's approval; `guardrail-godmode` only from CloudShell |
+| **kieron-wray-team management** | The organization: SCPs, the org budget stop, centralized root access. CloudShell admin sessions reach build-runner through `OrganizationAccountAccessRole` | Kieron only: `part1-godmode/setup-build-runner-admin.sh` and the org scripts |
+| **identity delegated admin** (…1784) | The organization's sign-in. The old runner and Claude's old user stay until the teardown ([#110](https://github.com/stickleprojects/aws-build-runner/issues/110)) | Kieron |
+
+**Signing in to the console:** https://signin.aws.amazon.com → **GitHub** (not root, not an IAM user, not AWS Builder
+ID), then pick the account on the "AWS sign-ins" screen: the **management account** for CloudShell admin work. Region
+Asia Pacific (Sydney). There's no root password: GitHub is the identity. Details: [CHECKLIST.md](part1-godmode/CHECKLIST.md#1-sign-in-to-aws).
+
+Rebuilding build-runner from nothing is one command per side:
+[part1-godmode/README.md](part1-godmode/README.md#rebuilding-the-build-runner-account-17).
+
 ## Cost boundary
 
 Agreed with Kieron on 2026-11-17. All figures are in US$, the currency AWS bills in.
@@ -106,6 +125,7 @@ date and who). See [part1-godmode/README.md](part1-godmode/README.md#lifecycle-o
       deployment.
 - [x] Automated apply and rollback from GitHub Actions, with Kieron's approval (first run 2026-11-16, `cec3774`).
 - [x] Read-only listing is Sydney only (applied 2026-11-16).
-- [x] Part 2's account: the identity delegated admin account for now; moving it is tech debt
+- [x] Part 2's account: first the identity delegated admin account; since the cut-over on 2026-12-02
+      ([#107](https://github.com/stickleprojects/aws-build-runner/issues/107)) its own account, build-runner
       ([#17](https://github.com/stickleprojects/aws-build-runner/issues/17)).
 - [ ] Part 2 built.

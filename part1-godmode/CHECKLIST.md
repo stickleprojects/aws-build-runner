@@ -1,5 +1,10 @@
 # Applying the policy (godmode), step by step
 
+> **History for the identity account.** This is how the first account was set up (2026-11-16). Since #17,
+> build-runner is set up by `setup-build-runner-admin.sh` in CloudShell and by the apply, guardrails and
+> guardrails-check workflows: [README.md](README.md#rebuilding-the-build-runner-account-17). The organization-wide
+> steps further down still apply to every account.
+
 How a merged, approved policy change gets into AWS: exactly what worked on 2026-11-16. Every
 command is complete; paste it as it is. First time through, do every step; after that, only
 **Each apply**.
@@ -82,7 +87,7 @@ and the org budget from the repo, so there's nothing to paste.
 ### The whole organization's bill (management account, once, by hand)
 
 The bill is the organization's consolidated bill, paid by the **kieron-wray-team management account**.
-The steps above protect the identity account. These protect the **whole bill**: every account in
+The steps above protect one account (first the identity account, now build-runner). These protect the **whole bill**: every account in
 the organization. Claude has no access to the management account; do this in the console.
 
 **The easy way: a script.** Sign in, choose the **kieron-wray-team management account**, open CloudShell.
