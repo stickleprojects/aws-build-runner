@@ -68,8 +68,19 @@ jobs:
           fi
           gh issue comment "$n" --body-file "$RUNNER_TEMP/usage/summary.md"
 
-      - name: Warnings (open, update or close)
+      - name: Warnings (open, update or close; Telegram when one opens or clears)
         run: |
+          # Telegram as well as the issue (2026-12-02: a warning that was only a GitHub issue went unseen). The bot
+          # is the "AWS daily check" one, from SSM. A failed send warns in the run and never hides the issue.
+          tg() {
+            local token chat
+            token="$(aws ssm get-parameter --name /build/telegram/bot-token --with-decryption --query Parameter.Value --output text)" || { echo "::warning::Telegram: couldn't read the bot token"; return 0; }
+            echo "::add-mask::${token}"
+            chat="$(aws ssm get-parameter --name /build/telegram/chat-id --with-decryption --query Parameter.Value --output text)" || { echo "::warning::Telegram: couldn't read the chat id"; return 0; }
+            echo "::add-mask::${chat}"
+            curl -sS --fail -o /dev/null --data-urlencode "chat_id=${chat}" --data-urlencode "text=$1" \
+              "https://api.telegram.org/bot${token}/sendMessage" || echo "::warning::Telegram refused the message"
+          }
           gh label create budget-alert --color d93f0b --description "Runner spend warning (usage workflow)" 2>/dev/null || true
           a="$RUNNER_TEMP/usage/alerts.json"
           for key in heavy budget; do
@@ -84,9 +95,11 @@ jobs:
               if [[ -n "$open" ]]; then
                 gh issue edit "$open" --title "$title" --body "$body"
               else
-                gh issue create --title "$title" --label "$label" --assignee "$OWNER" --body "$body"
+                url="$(gh issue create --title "$title" --label "$label" --assignee "$OWNER" --body "$body")"
+                tg "AWS runners: ${title}"$'\n'"${url}"
               fi
             elif [[ -n "$open" ]]; then
               gh issue close "$open" --comment "Back under the warning line: $(head -1 "$RUNNER_TEMP/usage/summary.md" | sed 's/^## //')."
+              tg "AWS runners: warning cleared, back under the line (issue #${open})."
             fi
           done

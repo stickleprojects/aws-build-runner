@@ -6,6 +6,7 @@ Each rule says what went wrong and when. When a fix is made for a new mistake, a
 Exit 1 if any rule fails.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1988,6 +1989,51 @@ def bootstrap_makes_the_spot_service_linked_role(text=None):
     code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
     ok = "create-service-linked-role --aws-service-name spot.amazonaws.com" in code and "AWSServiceRoleForEC2Spot" in code
     return [] if ok else ["bootstrap-build-runner-account.sh doesn't make EC2 Spot's service-linked role"]
+
+
+@rule("2026-12-02: the usage report's spend warnings were only GitHub issues, and Kieron didn't notice them (they were "
+      "false alarms, #131 #132, but a real one would have gone unseen too). A warning that opens or clears now also goes "
+      "to him on Telegram.")
+def usage_warnings_reach_kieron_on_telegram(workflow=None):
+    import tempfile
+    import yaml
+    wf = yaml.safe_load(workflow if workflow is not None else (ROOT / ".github/workflows/usage.yml").read_text())
+    step = next((s for s in wf["jobs"]["report"]["steps"] if s.get("name", "").startswith("Warnings")), None)
+    if not step:
+        return ["usage.yml has no Warnings step"]
+    problems = []
+    for case, alerts, open_issue, want in (
+            ("a new warning", [{"key": "budget", "title": "Runners on track", "body": "b"}], "", "Runners on track"),
+            ("a warning that clears", [], "131", "warning cleared"),
+            ("an open warning updated", [{"key": "budget", "title": "Runners on track", "body": "b"}], "131", None)):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "usage").mkdir()
+            (d / "usage/alerts.json").write_text(json.dumps(alerts))
+            (d / "usage/summary.md").write_text("## Runner usage\n")
+            log = d / "calls"
+            stub = "#!/usr/bin/env bash\necho \"$(basename \"$0\") $*\" >> \"$CALLS\"\n"
+            (d / "gh").write_text(stub + 'case "$1 $2" in "issue list") '
+                                  f'[[ "$*" == *usage-alert:budget* && -n "{open_issue}" ]] && echo {open_issue}; true;; '
+                                  '"issue create") echo https://github.com/x/y/issues/200;; esac\n')
+            (d / "aws").write_text(stub + "echo secret-value\n")
+            (d / "curl").write_text(stub)
+            for f in ("gh", "aws", "curl"):
+                (d / f).chmod(0o755)
+            r = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
+                               env={"PATH": f"{d}:{os.environ['PATH']}", "RUNNER_TEMP": str(d), "CALLS": str(log),
+                                    "OWNER": "o"})
+            sent = [c for c in (log.read_text().splitlines() if log.exists() else []) if c.startswith("curl ")]
+            if r.returncode != 0:
+                problems.append(f"{case}: the step failed: {r.stderr[-300:]}")
+            elif want and not any(want in c for c in sent):
+                problems.append(f"{case}: no Telegram message saying {want!r}")
+            elif not want and sent:
+                problems.append(f"{case}: a Telegram message every day it stays open (only on open and clear)")
+    role = (P2 / "ci" / "usage-role.sh").read_text()
+    if "parameter/build/telegram/bot-token" not in role or "kms:ViaService" not in role:
+        problems.append("usage-role.sh doesn't let the usage role read the Telegram bot (through SSM only)")
+    return problems
 
 
 def main():

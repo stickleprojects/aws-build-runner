@@ -5,8 +5,9 @@
 #   part2-runner/ci/usage-role.sh
 #
 # Only a GitHub Actions job in this repo's "usage" environment, on main, can assume it (OIDC, immutable
-# subject). Read-only: query the runner's logs (launcher, webhook, per-job usage) and read Sydney spot
-# prices. Nothing else.
+# subject). Read-only: query the runner's logs (launcher, webhook, per-job usage), read Sydney spot prices, and
+# read the Telegram bot's token and chat id, to tell Kieron when a spend warning opens or clears (2026-12-02: a
+# warning that was only a GitHub issue went unseen). Nothing else.
 set -euo pipefail
 # shellcheck source=../lib/account.sh
 . "$(dirname "$0")/../lib/account.sh" && require_account   # the target account only (#98)
@@ -35,6 +36,11 @@ policy="$(jq -n --arg acct "$ACCOUNT_ID" --arg r "$REGION" '{Version: "2012-10-1
   {Sid: "ReadQueryResults", Effect: "Allow", Action: ["logs:GetQueryResults", "logs:StopQuery"], Resource: "*"},
   {Sid: "SpotPricesInSydney", Effect: "Allow", Action: "ec2:DescribeSpotPriceHistory", Resource: "*",
    Condition: {StringEquals: {"aws:RequestedRegion": $r}}},
+  {Sid: "ReadTheTelegramBotOnly", Effect: "Allow", Action: "ssm:GetParameter",
+   Resource: ["arn:aws:ssm:\($r):\($acct):parameter/build/telegram/bot-token",
+              "arn:aws:ssm:\($r):\($acct):parameter/build/telegram/chat-id"]},
+  {Sid: "DecryptItThroughSsmOnly", Effect: "Allow", Action: "kms:Decrypt", Resource: "*",
+   Condition: {StringEquals: {"kms:ViaService": "ssm.\($r).amazonaws.com"}}},
   {Sid: "Identity", Effect: "Allow", Action: "sts:GetCallerIdentity", Resource: "*"}]}')"
 
 if aws iam get-role --role-name "$NAME" >/dev/null 2>&1; then
@@ -43,7 +49,7 @@ if aws iam get-role --role-name "$NAME" >/dev/null 2>&1; then
 else
   aws iam create-role --role-name "$NAME" --path /claude/ --permissions-boundary "$BOUNDARY" \
     --assume-role-policy-document "$trust" \
-    --description "Daily runner usage report (GitHub Actions, environment usage, main): read runner logs, spot prices" \
+    --description "Daily runner usage report (GitHub Actions, environment usage, main): read runner logs, spot prices, the Telegram bot" \
     --tags "Key=resource-group,Value=${GROUP}" --query Role.Arn --output text | sed 's/[0-9]\{12\}/<account>/; s/^/created /'
 fi
 aws iam put-role-policy --role-name "$NAME" --policy-name usage-report --policy-document "$policy"
