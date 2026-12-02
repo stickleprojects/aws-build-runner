@@ -13,6 +13,7 @@ gets its value. Any other intrinsic inside a document is refused: the generated 
 unknown value would make the validation mean less.
 """
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -62,6 +63,9 @@ def main(argv):
     if not re.fullmatch(r"\d{12}", account):
         raise SystemExit("ACCOUNT_ID must be 12 digits")
     values = {"AWS::AccountId": account, "AWS::Region": REGION, "AWS::Partition": "aws", "ClaudeUser": user}
+    # The viewer role's trust names the management account (deploy-guardrail-stacks.sh sets it; #17, 2026-12-02).
+    if re.fullmatch(r"\d{12}", os.environ.get("MANAGEMENT_ACCOUNT", "")):
+        values["ManagementAccount"] = os.environ["MANAGEMENT_ACCOUNT"]
     out.mkdir(parents=True, exist_ok=True)
     for template in templates:
         stack = Path(template).stem

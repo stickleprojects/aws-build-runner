@@ -56,7 +56,7 @@ while IFS=$'\t' read -r kind file; do
     echo "-- $(basename "$file"): ${findings//$'\n'/; }"
     if grep -qE '^(ERROR|SECURITY_WARNING)' <<<"$findings"; then blocking=1; fi
   fi
-done < <(python3 -I stack_documents.py "$work/docs" "$ACCT" "$USER_NAME" "${templates[@]}")
+done < <(MANAGEMENT_ACCOUNT="$MGMT_ACCT" python3 -I stack_documents.py "$work/docs" "$ACCT" "$USER_NAME" "${templates[@]}")
 (( blocking == 0 )) || { echo "Blocking findings; nothing was changed." >&2; exit 1; }
 echo "no errors or security warnings"
 
@@ -84,7 +84,7 @@ deploy() {   # STACK PARAMETER=VALUE...
 }
 
 echo "== 4. the stacks"
-deploy guardrail-godmode "ClaudeUser=${USER_NAME}"
+deploy guardrail-godmode "ClaudeUser=${USER_NAME}" "ManagementAccount=${MGMT_ACCT}"
 deploy guardrail-claude "ClaudeUser=${USER_NAME}"
 
 roles_csv="$(budget_stop_roles_csv)"

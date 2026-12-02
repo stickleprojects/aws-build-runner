@@ -47,8 +47,9 @@ check("the pipeline roles' trust names this stack's OIDC provider",
           for n in godmode_stack.PIPELINE_ROLES))
 check("the pipeline roles wait for the OIDC provider", all(RES[n].get("DependsOn") == "GitHubOidc" for n in godmode_stack.PIPELINE_ROLES))
 outputs = {o["Description"] for o in TPL["Outputs"].values()}
-check("outputs give the three role ARNs for the GitHub secrets",
-      outputs == {"AWS_APPLY_ROLE_ARN", "AWS_GUARDRAILS_CHECK_ROLE_ARN", "AWS_GUARDRAILS_ROLE_ARN"}, outputs)
+check("outputs give the three role ARNs for the GitHub secrets, and Kieron's switch-role values",
+      outputs == {"AWS_APPLY_ROLE_ARN", "AWS_GUARDRAILS_CHECK_ROLE_ARN", "AWS_GUARDRAILS_ROLE_ARN",
+                  "Kieron, view only: in the management account, Switch role with"}, outputs)
 check("the guardrails stack's helper role names are this stack's",
       {r["Properties"]["RoleName"] for r in GUARD["Resources"].values() if r["Type"] == "AWS::IAM::RolePolicy"}
       == {v[0] for v in godmode_stack.HELPER_ROLES.values()})

@@ -33,6 +33,7 @@
         "arn:aws:iam::{{ACCOUNT_ID}}:role/godmode/aws-build-runner-apply",
         "arn:aws:iam::{{ACCOUNT_ID}}:role/godmode/aws-build-runner-guardrails-check",
         "arn:aws:iam::{{ACCOUNT_ID}}:role/godmode/aws-build-runner-guardrails",
+        "arn:aws:iam::{{ACCOUNT_ID}}:role/godmode/build-runner-viewer",
         "arn:aws:iam::{{ACCOUNT_ID}}:policy/guardrails/guardrail-roles-boundary",
         "arn:aws:iam::{{ACCOUNT_ID}}:role/guardrails/budget-action-runner",
         "arn:aws:iam::{{ACCOUNT_ID}}:role/guardrails/budget-kill-switch"
