@@ -2156,6 +2156,36 @@ def bootstrap_proves_the_region_lock_everywhere(text=None):
     return problems
 
 
+@rule("2026-12-03 (#142, the #108 watch): the laptop's daily check ran aws with the default profile, which after the "
+      "cut-over (#107) was the old identity account, so it reported OK about an account with nothing in it and never "
+      "looked at build-runner.")
+def daily_check_reads_the_account_it_was_installed_for(check=None, install=None):
+    check = check if check is not None else (P2 / "laptop" / "daily_check.py").read_text()
+    install = install if install is not None else (P2 / "laptop" / "install.sh").read_text()
+    problems = []
+    if not re.search(r'\["--profile", profile\]', check) or "AWS_CHECK_PROFILE" not in check:
+        problems.append("daily_check.py: every aws call must pass --profile from AWS_CHECK_PROFILE in notify.env")
+    gather = check.split("def gather(", 1)[-1].split("\ndef ", 1)[0]
+    if "account_problem(" not in gather or "AWS_CHECK_ACCOUNT_ID" not in gather:
+        problems.append("daily_check.py: gather() must refuse an account other than AWS_CHECK_ACCOUNT_ID")
+    if "AWS_TARGET=build-runner" not in install or "AWS_CHECK_ACCOUNT_ID" not in install:
+        problems.append("install.sh: must write build-runner's profile and account id into notify.env")
+    return problems
+
+
+@rule("2026-12-03 (#143, the #108 watch): the usage report's whole-account stop was a US$25 constant while the live "
+      "budget and policy.yaml said US$29 (the same mistake as #41 in the bootstrap).")
+def usage_report_takes_the_stop_from_policy(text=None):
+    text = text if text is not None else (P2 / "usage" / "report.py").read_text()
+    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    problems = []
+    if re.search(r"^BUDGET_USD\s*=\s*(float\()?\s*(os\.environ|[0-9])", code, re.M) or re.search(r"US\$\d+ stop", code):
+        problems.append("usage/report.py: the stop is hard-coded; read cost_boundary.max_budget_usd from policy.yaml")
+    if "max_budget_usd" not in code:
+        problems.append("usage/report.py: doesn't read max_budget_usd from policy.yaml")
+    return problems
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}

@@ -9,7 +9,7 @@ Insights, and today's Sydney spot prices. Writes OUT_DIR/summary.md and OUT_DIR/
 ([{key, title, body}], empty when all is well).
 
 It's an ESTIMATE (instance-minutes x price, sampled every 5 minutes), runners only; the real bill is
-AWS Billing. The whole-account US$25 stop applies whatever this says.
+AWS Billing. The whole-account budget stop (policy.yaml's max_budget_usd) applies whatever this says.
 """
 import calendar
 import datetime as dt
@@ -18,13 +18,26 @@ import os
 import subprocess
 import sys
 import time
+import re
 from pathlib import Path
 
 LOG_GROUP = "/aws/lambda/build-runner-launcher"
 WEBHOOK_LOG_GROUP = "/aws/lambda/build-runner-webhook"   # job-completed: queue wait per label (14 days kept)
 JOBS_LOG_GROUP = "/build/runner/jobs"                    # job: CPU, memory, pressure per job (ami/files/job-usage.py)
 REGION = "ap-southeast-2"
-BUDGET_USD = float(os.environ.get("BUDGET_USD", "25"))
+
+
+def policy_budget_usd(text=None) -> float:
+    """The whole-account stop, from cost_boundary.max_budget_usd in policy.yaml (the figure the budget is set to).
+    Until 2026-12-03 (#143) this was a constant (25), two dollars under the live budget (29)."""
+    text = text if text is not None else (Path(__file__).resolve().parents[2] / "part1-godmode" / "policy.yaml").read_text()
+    m = re.search(r"^cost_boundary:\n(?:[ #].*\n|\n)*?\s+max_budget_usd:\s*([0-9.]+)", text, re.M)
+    if not m:
+        raise SystemExit("report.py: cost_boundary.max_budget_usd not found in policy.yaml")
+    return float(m.group(1))
+
+
+BUDGET_USD = policy_budget_usd()
 ALERT_USD = float(os.environ.get("ALERT_USD", "15"))          # projected runner spend this month
 ALERT_HEAVY_SHARE = float(os.environ.get("ALERT_HEAVY_SHARE", "0.5"))  # of runner hours, last 7 days
 # Sydney on-demand, US$/h (AWS Price List, 2026-11-16); only used when spot was short.
