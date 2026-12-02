@@ -6,7 +6,7 @@ Read [readme.md](readme.md) first; costs in [PRICING.md](PRICING.md).
 
 ## How Claude works in AWS
 
-- Home region **ap-southeast-2 (Sydney)**. Since the cut-over (#107) the runner, the guardrail stacks and Claude's
+- Home region **ap-southeast-2 (Sydney)**. Since the cut-over on 2026-12-02 (#107) the runner, the guardrail stacks and Claude's
   IAM user live in the member account **build-runner**: select it with
   `eval "$(AWS_TARGET=build-runner python3 -I part1-godmode/config.py --env)"` (profile `build-runner`,
   `.env.build-runner.local`). The default profile is Claude's old user in the identity delegated admin account,

@@ -26,7 +26,7 @@ Scale every monthly figure linearly if real use is lighter.
 
 ## Part 2: where the runner runs
 
-Since the cut-over (#107) the runner bills in the build-runner account. Until the teardown (#110) the identity
+Since the cut-over on 2026-12-02 (#107) the runner bills in the build-runner account. Until the teardown (#110) the identity
 account keeps its old image's snapshot, ≈ US$0.60–0.80 a month more; nothing else there runs.
 
 | Option | Unit price | Est. per month | Notes |

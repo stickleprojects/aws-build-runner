@@ -38,7 +38,7 @@ the synced workflows.
 
 ## Accounts
 
-Since the cut-over ([#107](https://github.com/stickleprojects/aws-build-runner/issues/107)), everything here runs in
+Since the cut-over on 2026-12-02 ([#107](https://github.com/stickleprojects/aws-build-runner/issues/107)), everything here runs in
 its own member account, **build-runner**, in the organization's OU `spend-capped`
 ([#17](https://github.com/stickleprojects/aws-build-runner/issues/17)). The identity account holds identity only.
 
@@ -125,7 +125,7 @@ date and who). See [part1-godmode/README.md](part1-godmode/README.md#lifecycle-o
       deployment.
 - [x] Automated apply and rollback from GitHub Actions, with Kieron's approval (first run 2026-11-16, `cec3774`).
 - [x] Read-only listing is Sydney only (applied 2026-11-16).
-- [x] Part 2's account: first the identity delegated admin account; since the cut-over
+- [x] Part 2's account: first the identity delegated admin account; since the cut-over on 2026-12-02
       ([#107](https://github.com/stickleprojects/aws-build-runner/issues/107)) its own account, build-runner
       ([#17](https://github.com/stickleprojects/aws-build-runner/issues/17)).
 - [ ] Part 2 built.
