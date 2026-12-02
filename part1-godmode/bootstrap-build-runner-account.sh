@@ -115,7 +115,7 @@ echo "EC2 in Sydney: allowed (ok)"
 # The region lock, proven with these admin credentials in every other region (check-region-lock.sh, 2026-12-02).
 if ! ( read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN <<<"$inside"
        export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
-       ./check-region-lock.sh ); then
+       ./check-region-lock.sh "$ACCT" ); then
   echo "The region lock isn't holding in ${NAME}; stop and check the SCPs above." >&2; exit 1
 fi
 limit="$(as "$inside" lambda get-account-settings --region "$REGION" --query AccountLimit.ConcurrentExecutions --output text)"

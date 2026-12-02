@@ -26,6 +26,8 @@ FAKE_AWS = r'''#!/usr/bin/env python3
 import json, os, sys
 s = json.load(open(os.environ["SCENARIO"]))
 a = sys.argv[1:]
+if a[:2] == ["sts", "get-caller-identity"]:
+    print(s.get("account", "123456789012")); sys.exit(0)
 region = a[a.index("--region") + 1]
 with open(os.environ["CALLS"], "a") as f:
     f.write(" ".join(a) + "\n")
@@ -54,7 +56,7 @@ def run(scenario):
         (d / "s.json").write_text(json.dumps({"regions": REGIONS, **scenario}))
         calls = d / "calls"
         calls.touch()
-        r = subprocess.run(["bash", str(SCRIPT)], capture_output=True, text=True, timeout=60,
+        r = subprocess.run(["bash", str(SCRIPT), "123456789012"], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{d}:{os.environ['PATH']}", "SCENARIO": str(d / "s.json"), "CALLS": str(calls)})
         return r.returncode, r.stdout + r.stderr, calls.read_text().splitlines()
 
@@ -87,6 +89,8 @@ check("AuthFailure in an enabled region isn't a refusal", rc == 1 and "UNCLEAR" 
 rc, out, calls = run({"answers": {"ap-southeast-2": "UnauthorizedOperation"}})
 check("credentials that can't create even in Sydney prove nothing: it fails before probing",
       rc == 1 and "Can't prove the lock" in out and not any("eu-north-1" in c for c in calls), out)
+rc, out, calls = run({"account": "999999999999"})
+check("credentials for another account: refused before any probe", rc == 2 and not any("ec2" in c for c in calls), out)
 rc, out, calls = run({"regions": [["ap-southeast-2", "opt-in-not-required"]]})
 check("no other region listed: it fails rather than pass on nothing", rc == 1, out)
 

@@ -2,7 +2,7 @@
 # Proves the organization's region lock on a live account: with credentials that have every IAM permission (the
 # member account's OrganizationAccountAccessRole, from bootstrap-build-runner-account.sh), only the lock can refuse.
 #
-#   check-region-lock.sh      (with those credentials in the environment)
+#   check-region-lock.sh ACCOUNT_ID      (with that account's credentials in the environment)
 #
 # 2026-12-02 (Kieron): "it might have the policy on it but an override policy accidentally lets it". The old check
 # listed instances in us-west-2 only, counted any failure as refused, and never tried to create anything.
@@ -25,6 +25,10 @@ classify() {  # classify OUTPUT RC OPTED_OUT: refused | allowed | unclear
   else echo unclear
   fi
 }
+
+want="${1:?usage: $0 ACCOUNT_ID (the account these credentials must be in)}"
+got="$(aws sts get-caller-identity --query Account --output text)"
+[[ "$got" == "$want" ]] || { echo "Refusing: the credentials are for account …${got: -4}, not …${want: -4}." >&2; exit 2; }
 
 echo "-- control: these credentials may create in ${HOME_REGION}"
 out="$(aws ec2 create-key-pair --dry-run --key-name region-lock-probe --region "$HOME_REGION" 2>&1)"
