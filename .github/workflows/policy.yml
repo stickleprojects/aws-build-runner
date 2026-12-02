@@ -163,6 +163,9 @@ jobs:
       - name: Approval check tests (offline)
         run: python3 -I part1-godmode/tests/test_check_approvals.py
 
+      - name: Live region-lock probe script tests (offline)
+        run: python3 -I part1-godmode/tests/test_check_region_lock.py
+
       - name: Region lock allows every call we make, and refuses the rest (offline)
         run: python3 -I part1-godmode/tests/test_region_lock.py
 

@@ -14,8 +14,9 @@
 #      SCPs at each level: Root should carry org-allowed-services (the region lock).
 #   4. audits the root user with a root session (sts assume-root): no password, keys, MFA or certificates.
 #      Anything found is deleted.
-#   5. from inside the account: EC2 answers in Sydney and is refused in us-west-2 (only to test the region lock;
-#      nothing is created there), and the Lambda concurrency limit is requested at 1,000, AWS's minimum (a new
+#   5. from inside the account: EC2 answers in Sydney, and the region lock holds in every other region
+#      (check-region-lock.sh: with these admin credentials, listing and dry-run creates are refused everywhere
+#      but Sydney; nothing is created), and the Lambda concurrency limit is requested at 1,000, AWS's minimum (a new
 #      account has 10; the kill switch reserves 2 once it's 102 or more, #30 fix 6), and EC2 Spot's service-linked
 #      role exists (AWS makes it on an account's first spot request only if the caller may, and the launcher
 #      may not: at the cut-over, 2026-12-02, every launch failed until it was made). Free.
@@ -111,10 +112,12 @@ inside="$(aws sts assume-role --role-arn "arn:aws:iam::${ACCT}:role/Organization
   --role-session-name bootstrap-build-runner-account --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)"
 as "$inside" ec2 describe-instances --region "$REGION" --query 'length(Reservations)' --output text >/dev/null
 echo "EC2 in Sydney: allowed (ok)"
-if as "$inside" ec2 describe-instances --region us-west-2 >/dev/null 2>&1; then
-  echo "EC2 in us-west-2: ALLOWED. The region lock isn't applying to ${NAME}; stop and check the SCPs above." >&2; exit 1
+# The region lock, proven with these admin credentials in every other region (check-region-lock.sh, 2026-12-02).
+if ! ( read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN <<<"$inside"
+       export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+       ./check-region-lock.sh ); then
+  echo "The region lock isn't holding in ${NAME}; stop and check the SCPs above." >&2; exit 1
 fi
-echo "EC2 in us-west-2: refused (ok, the region lock applies)"
 limit="$(as "$inside" lambda get-account-settings --region "$REGION" --query AccountLimit.ConcurrentExecutions --output text)"
 open="$(as "$inside" service-quotas list-requested-service-quota-change-history-by-quota --region "$REGION" \
   --service-code lambda --quota-code "$LAMBDA_QUOTA" \

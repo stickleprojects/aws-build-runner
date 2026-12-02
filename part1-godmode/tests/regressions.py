@@ -2139,6 +2139,23 @@ def viewer_role_only_views(trust=None, policy=None, template=None):
     return problems
 
 
+@rule("2026-12-02 (Kieron): the only live test of the region lock listed instances in us-west-2, counted any "
+      "failure as refused, never tried to create anything, and never tried other regions such as Stockholm; \"it might "
+      "have the policy on it but an override policy accidentally lets it\".")
+def bootstrap_proves_the_region_lock_everywhere(text=None):
+    text = text if text is not None else (P1 / "bootstrap-build-runner-account.sh").read_text()
+    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    problems = []
+    if "./check-region-lock.sh" not in code:
+        problems.append("bootstrap-build-runner-account.sh doesn't run check-region-lock.sh with the account's admin credentials")
+    if re.search(r"describe-instances --region us-west-2 >/dev/null 2>&1", code):
+        problems.append("bootstrap-build-runner-account.sh still counts any us-west-2 failure as the lock holding")
+    probe = (P1 / "check-region-lock.sh").read_text()
+    if "--all-regions" not in probe or "DryRunOperation" not in probe or "--dry-run" not in probe:
+        problems.append("check-region-lock.sh must probe every region, with dry-run creates and a Sydney control")
+    return problems
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}
