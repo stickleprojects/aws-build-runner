@@ -15,9 +15,10 @@ job queued on GitHub ──webhook──> Lambda ──> launcher ──> a spot
 every 5 min ──> launcher: catches missed webhooks; reaps runners > 90 min, or idle 20 min
 ```
 
-- **Switch over**: set the spellbound3d repo variable `SDLC_RUNNER` to `aws-light`.
-  **Roll back**: set it back to `spellbound3d-light` (the two laptop runners; `self-hosted` would
-  use only the first). The workflows don't change.
+- **Switch over**: Kieron sets the spellbound3d repo variable `SDLC_RUNNER_HEAVY` to `aws-spellbound3d-heavy`.
+  **Roll back**: set it to `spellbound3d-light` (the two laptop runners; `self-hosted` would use only the first).
+  `SDLC_RUNNER` stays `spellbound3d-light`: the light sdlc jobs run on the laptop. Workflows with fixed `aws-*` labels
+  (periodic full check, movie, web) queue while no launcher is on. The workflows don't change.
 - **Image**: Ubuntu 24.04 baked with the Actions runner, Godot 4.7.2 and the local runner's
   `job-started.sh` safety check.
 - **Cost**: ≈ US$16–20/month at the busiest observed load (spot), ≈ US$33 on demand only;

@@ -85,7 +85,9 @@ Read [readme.md](readme.md) first; costs in [PRICING.md](PRICING.md).
 
 ## The runner (part 2)
 
-- Follow [part2-runner/PLAN.md](part2-runner/PLAN.md). Cut-over and rollback is only the repo variable
-  `SDLC_RUNNER` (`aws-light` / `spellbound3d-light`, the two laptop runners since 2026-11-30); don't edit spellbound3d's workflows.
+- Follow [part2-runner/PLAN.md](part2-runner/PLAN.md). Moving spellbound3d's jobs between AWS and the laptop is the
+  repo variable `SDLC_RUNNER_HEAVY` (`aws-spellbound3d-heavy` / `spellbound3d-light`; Kieron sets it, spellbound3d's App
+  can't). `SDLC_RUNNER` stays `spellbound3d-light` (the light sdlc jobs run on the laptop). Periodic full check, movie
+  and the web workflows use fixed `aws-*` labels: with no launcher on they just queue. Don't edit spellbound3d's workflows.
 - The local runner (`/opt/github-runners/spellbound3d`, user `ghrunner`) is the reference and the
   fallback; reading it needs sudo.

@@ -16,7 +16,9 @@
 #      Anything found is deleted.
 #   5. from inside the account: EC2 answers in Sydney and is refused in us-west-2 (only to test the region lock;
 #      nothing is created there), and the Lambda concurrency limit is requested at 1,000, AWS's minimum (a new
-#      account has 10; the kill switch reserves 2 once it's 102 or more, #30 fix 6). Free.
+#      account has 10; the kill switch reserves 2 once it's 102 or more, #30 fix 6), and EC2 Spot's service-linked
+#      role exists (AWS makes it on an account's first spot request only if the caller may, and the launcher
+#      may not: at the cut-over, 2026-12-02, every launch failed until it was made). Free.
 # Ends by printing the account id for Claude's .env.build-runner.local (git-ignored). Then: #104.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -125,6 +127,12 @@ else
   as "$inside" service-quotas request-service-quota-increase --region "$REGION" --service-code lambda \
     --quota-code "$LAMBDA_QUOTA" --desired-value "$LAMBDA_WANTED" --query RequestedQuota.Status --output text \
     | sed "s/^/Lambda limit ${limit}: requested ${LAMBDA_WANTED}, /"
+fi
+if as "$inside" iam get-role --role-name AWSServiceRoleForEC2Spot >/dev/null 2>&1; then
+  echo "Spot service-linked role: there"
+else
+  as "$inside" iam create-service-linked-role --aws-service-name spot.amazonaws.com --query Role.Arn --output text \
+    | sed "s/^/Spot service-linked role: created /"
 fi
 
 echo

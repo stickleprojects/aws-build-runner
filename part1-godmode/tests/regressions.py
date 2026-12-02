@@ -1965,6 +1965,31 @@ def scripts_never_read_a_noecho_parameter(scripts=None):
             for name, text in scripts.items() for m in reads.finditer(text) if (m.group(1) or m.group(2)) in noecho]
 
 
+@rule("2026-12-02 (the cut-over, #107): our notes said cut-over and rollback were SDLC_RUNNER, but spellbound3d's "
+      "switch is SDLC_RUNNER_HEAVY; SDLC_RUNNER has stayed spellbound3d-light since 2026-11-30. Following them would "
+      "have set SDLC_RUNNER to aws-light and moved the light sdlc jobs off the laptop. The spellbound3d session caught it.")
+def runner_switch_is_sdlc_runner_heavy(texts=None):
+    if texts is None:
+        texts = {p.name: p.read_text() for p in (ROOT / "CLAUDE.md", P2 / "PLAN.md", P2 / "README.md")}
+    wrong = re.compile(r"rollback is only the repo variable\s+`SDLC_RUNNER`|`SDLC_RUNNER` to `aws-light`|"
+                       r"Cut-over = set `SDLC_RUNNER`", re.I)
+    problems = [f"{name}: names SDLC_RUNNER as the AWS/laptop switch; it's SDLC_RUNNER_HEAVY"
+                for name, text in texts.items() if wrong.search(text)]
+    problems += [f"{name}: doesn't name SDLC_RUNNER_HEAVY as the switch"
+                 for name, text in texts.items() if "SDLC_RUNNER_HEAVY" not in text]
+    return problems
+
+
+@rule("2026-12-02 (the cut-over, #107): build-runner had no EC2 Spot service-linked role, so every launch failed with "
+      "AuthFailure.ServiceLinkedRoleCreationNotPermitted until Kieron made it in CloudShell; the bake and smoke test "
+      "use on-demand, so the rebuild test never needed it.")
+def bootstrap_makes_the_spot_service_linked_role(text=None):
+    text = text if text is not None else (P1 / "bootstrap-build-runner-account.sh").read_text()
+    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    ok = "create-service-linked-role --aws-service-name spot.amazonaws.com" in code and "AWSServiceRoleForEC2Spot" in code
+    return [] if ok else ["bootstrap-build-runner-account.sh doesn't make EC2 Spot's service-linked role"]
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}
