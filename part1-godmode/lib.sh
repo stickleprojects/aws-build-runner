@@ -56,11 +56,12 @@ require_reviewed_main() {
 }
 
 # into_member_account NAME SESSION: from the organization's management account, assume OrganizationAccountAccessRole
-# in member account NAME and export its credentials, checking they really are that account's. Sets ACCT.
+# in member account NAME and export its credentials, checking they really are that account's. Sets ACCT, and
+# MGMT_ACCT to the management account's id.
 into_member_account() {
-  local name="$1" session="$2" master
-  read -r _ master <<<"$(aws organizations describe-organization --query 'Organization.[Id,MasterAccountId]' --output text)"
-  [[ "$(aws sts get-caller-identity --query Account --output text)" == "$master" ]] \
+  local name="$1" session="$2"
+  read -r _ MGMT_ACCT <<<"$(aws organizations describe-organization --query 'Organization.[Id,MasterAccountId]' --output text)"
+  [[ "$(aws sts get-caller-identity --query Account --output text)" == "$MGMT_ACCT" ]] \
     || { echo "Refusing: run this in the organization's management account." >&2; return 1; }
   ACCT="$(aws organizations list-accounts --query "Accounts[?Name=='${name}'].Id | [0]" --output text)"
   [[ "$ACCT" =~ ^[0-9]{12}$ ]] || { echo "No account ${name}: run bootstrap-build-runner-account.sh first." >&2; return 1; }

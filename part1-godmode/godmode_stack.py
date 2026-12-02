@@ -19,8 +19,13 @@ It makes what bootstrap-github-apply.sh makes today:
 Every resource here can widen permissions, so only an admin deploys this stack, from CloudShell (#104). No
 pipeline role may update it. Before deploying, validate the documents with IAM Access Analyzer, as the script did.
 
+  - the role godmode/build-runner-viewer (2026-12-02): Kieron's view-only way into build-runner, by Switch role from
+    the management account only. AWS's ViewOnlyAccess (lists and describes, no data: no parameter values, objects,
+    secrets or log contents) plus viewer-role-policy.json for what it lacks: budgets, costs, stack events and
+    templates, schedules and the runner's logs. Read-only; no way to change anything.
 Parameters (no Defaults: 'aws cloudformation deploy' keeps a parameter's previous value unless it's passed):
-  ClaudeUser  Claude's IAM user name (the boundary and the apply role name it)
+  ClaudeUser         Claude's IAM user name (the boundary and the apply role name it)
+  ManagementAccount  the organization's management account id (the viewer role trusts only it)
 
 Nothing here is tagged resource-group: these belong to no group, and the kill switch acts on tagged things.
 """
@@ -62,7 +67,10 @@ MANAGED = {
     "BudgetStopPolicy": ("budget-stop", "budget-stop-policy.json",
                          "Attached automatically when guardrail-monthly reaches its limit"),
 }
-SUBS = {"{{ACCOUNT_ID}}": "${AWS::AccountId}", "{{CLAUDE_USER}}": "${ClaudeUser}"}
+SUBS = {"{{ACCOUNT_ID}}": "${AWS::AccountId}", "{{CLAUDE_USER}}": "${ClaudeUser}",
+        "{{MANAGEMENT_ACCOUNT}}": "${ManagementAccount}"}
+VIEWER = ("ViewerRole", "build-runner-viewer", "viewer-role-trust.json", "viewer-role-policy.json", "view-extras")
+VIEW_ONLY = "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess"
 
 
 def document(name):
@@ -100,6 +108,12 @@ def template():
             "RoleName": name, "Path": GODMODE_PATH, "Description": desc, "MaxSessionDuration": 3600,
             "AssumeRolePolicyDocument": document(trust),
             "Policies": [{"PolicyName": policy_name, "PolicyDocument": document(policy)}]}}
+    logical, name, trust, policy, policy_name = VIEWER
+    r[logical] = {"Type": "AWS::IAM::Role", "Properties": {
+        "RoleName": name, "Path": GODMODE_PATH, "MaxSessionDuration": 3600,
+        "Description": "Kieron's view-only access from the management account (Switch role): ViewOnlyAccess plus budgets, costs, stacks, schedules, logs",
+        "AssumeRolePolicyDocument": document(trust), "ManagedPolicyArns": [VIEW_ONLY],
+        "Policies": [{"PolicyName": policy_name, "PolicyDocument": document(policy)}]}}
     return {
         "AWSTemplateFormatVersion": "2010-09-09",
         "Description": "guardrail-godmode: GitHub OIDC, the pipeline roles, budget-stop, the guardrail boundary and helper "
@@ -107,6 +121,8 @@ def template():
         "Parameters": {
             "ClaudeUser": {"Type": "String", "AllowedPattern": "[\\w+=,.@-]{1,64}",
                            "Description": "Claude's IAM user name (named by the boundary and the apply role)"},
+            "ManagementAccount": {"Type": "String", "AllowedPattern": "\\d{12}",
+                                  "Description": "The organization's management account id: the viewer role trusts only it"},
         },
         "Rules": {"SydneyOnly": {"Assertions": [{
             "Assert": {"Fn::Equals": [{"Ref": "AWS::Region"}, REGION]},
@@ -118,6 +134,8 @@ def template():
                                        "Value": {"Fn::GetAtt": ["GuardrailsCheckRole", "Arn"]}},
             "GuardrailsRoleArn": {"Description": "AWS_GUARDRAILS_ROLE_ARN",
                                   "Value": {"Fn::GetAtt": ["GuardrailsRole", "Arn"]}},
+            "ViewerSwitchRole": {"Description": "Kieron, view only: in the management account, Switch role with",
+                                 "Value": {"Fn::Sub": "account ${AWS::AccountId}, role godmode/build-runner-viewer"}},
         },
     }
 

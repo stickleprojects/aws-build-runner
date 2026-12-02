@@ -6,6 +6,10 @@ Parameters:
     Type: String
     AllowedPattern: '[\w+=,.@-]{1,64}'
     Description: Claude's IAM user name (named by the boundary and the apply role)
+  ManagementAccount:
+    Type: String
+    AllowedPattern: \d{12}
+    Description: 'The organization''s management account id: the viewer role trusts only it'
 Rules:
   SydneyOnly:
     Assertions:
@@ -334,6 +338,7 @@ Resources:
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/godmode/aws-build-runner-apply
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/godmode/aws-build-runner-guardrails-check
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/godmode/aws-build-runner-guardrails
+            - Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/godmode/build-runner-viewer
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:policy/guardrails/guardrail-roles-boundary
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/guardrails/budget-action-runner
             - Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/guardrails/budget-kill-switch
@@ -664,6 +669,61 @@ Resources:
             - iam:SetDefaultPolicyVersion
             - iam:DeletePolicy
             Resource: '*'
+  ViewerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: build-runner-viewer
+      Path: /godmode/
+      MaxSessionDuration: 3600
+      Description: 'Kieron''s view-only access from the management account (Switch role): ViewOnlyAccess plus budgets, costs,
+        stacks, schedules, logs'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Sid: OnlyFromTheManagementAccount
+          Effect: Allow
+          Principal:
+            AWS:
+              Fn::Sub: arn:aws:iam::${ManagementAccount}:root
+          Action: sts:AssumeRole
+      ManagedPolicyArns:
+      - arn:aws:iam::aws:policy/job-function/ViewOnlyAccess
+      Policies:
+      - PolicyName: view-extras
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Sid: BudgetsAndCostsNotInViewOnlyAccess
+            Effect: Allow
+            Action:
+            - budgets:ViewBudget
+            - budgets:DescribeBudgetAction
+            - budgets:DescribeBudgetActionsForAccount
+            - budgets:DescribeBudgetActionsForBudget
+            - budgets:DescribeBudgetActionHistories
+            - ce:GetCostAndUsage
+            - ce:GetCostForecast
+            - ce:GetDimensionValues
+            - ce:GetAnomalies
+            - ce:GetAnomalyMonitors
+            - ce:GetAnomalySubscriptions
+            Resource: '*'
+          - Sid: StacksSchedulesAndLogsNotInViewOnlyAccess
+            Effect: Allow
+            Action:
+            - cloudformation:DescribeStackEvents
+            - cloudformation:DescribeStackResources
+            - cloudformation:DescribeStackResource
+            - cloudformation:GetTemplate
+            - cloudformation:DescribeChangeSet
+            - scheduler:GetSchedule
+            - scheduler:ListSchedules
+            - logs:GetLogEvents
+            - logs:FilterLogEvents
+            - logs:StartQuery
+            - logs:GetQueryResults
+            - logs:StopQuery
+            Resource: '*'
 Outputs:
   ApplyRoleArn:
     Description: AWS_APPLY_ROLE_ARN
@@ -683,3 +743,7 @@ Outputs:
       Fn::GetAtt:
       - GuardrailsRole
       - Arn
+  ViewerSwitchRole:
+    Description: 'Kieron, view only: in the management account, Switch role with'
+    Value:
+      Fn::Sub: account ${AWS::AccountId}, role godmode/build-runner-viewer

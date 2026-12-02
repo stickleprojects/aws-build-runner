@@ -1615,14 +1615,18 @@ GODMODE_DOCS = {
     "budget-kill-switch": ("budget-kill-switch-trust.json", None),
     "guardrail-roles-boundary": ("guardrail-roles-boundary.json",),
     "budget-stop": ("budget-stop-policy.json",),
+    "build-runner-viewer": ("viewer-role-trust.json", "viewer-role-policy.json"),
 }
+# The only AWS-managed policy a guardrail-godmode role may carry: the viewer's (2026-12-02).
+GODMODE_MANAGED_OK = {"build-runner-viewer": ["arn:aws:iam::aws:policy/job-function/ViewOnlyAccess"]}
 
 
 def unsub(node):
     """A template document back in the bootstrap files' form: Fn::Sub strings with {{ACCOUNT_ID}}, {{CLAUDE_USER}}."""
     if isinstance(node, dict):
         if set(node) == {"Fn::Sub"} and isinstance(node["Fn::Sub"], str):
-            return node["Fn::Sub"].replace("${AWS::AccountId}", "{{ACCOUNT_ID}}").replace("${ClaudeUser}", "{{CLAUDE_USER}}")
+            return (node["Fn::Sub"].replace("${AWS::AccountId}", "{{ACCOUNT_ID}}").replace("${ClaudeUser}", "{{CLAUDE_USER}}")
+                    .replace("${ManagementAccount}", "{{MANAGEMENT_ACCOUNT}}"))
         return {k: unsub(v) for k, v in node.items()}
     if isinstance(node, list):
         return [unsub(x) for x in node]
@@ -1668,7 +1672,7 @@ def godmode_stack_is_the_bootstrap_files(path=None, guardrails=None):
                 problems.append(f"{logical}: policy {name} must be under /guardrails/")
             continue
         same(p.get("AssumeRolePolicyDocument"), files[0])
-        if p.get("ManagedPolicyArns"):
+        if p.get("ManagedPolicyArns") and p.get("ManagedPolicyArns") != GODMODE_MANAGED_OK.get(name):
             problems.append(f"{logical}: role {name} has managed policies attached")
         if files[1] is None:   # a helper role: the boundary, no policies (guardrail-stops adds them)
             if p.get("PermissionsBoundary") != {"Ref": "GuardrailRolesBoundary"}:
@@ -2103,6 +2107,35 @@ def setup_retests_the_candidate_and_times_its_steps(text=None):
         problems.append("setup-build-runner.sh doesn't smoke-test an existing candidate before baking again")
     if not re.search(r"^timings$", text, re.M) or "--image)" not in text:
         problems.append("setup-build-runner.sh must print its step timings and offer --image")
+    return problems
+
+
+@rule("2026-12-02: Kieron had no way to look at build-runner short of OrganizationAccountAccessRole (full admin), "
+      "after a round of wrong console steps. The viewer role is his view-only way in: it must stay unable to change "
+      "anything or read data, and be reachable only from the management account.")
+def viewer_role_only_views(trust=None, policy=None, template=None):
+    import yaml
+    trust = trust or json.loads((P1 / "bootstrap" / "viewer-role-trust.json").read_text())
+    policy = policy or json.loads((P1 / "bootstrap" / "viewer-role-policy.json").read_text())
+    problems = []
+    for st in trust["Statement"]:
+        if st.get("Principal") != {"AWS": "arn:aws:iam::{{MANAGEMENT_ACCOUNT}}:root"} or st.get("Action") != "sts:AssumeRole":
+            problems.append(f"viewer-role-trust.json {st.get('Sid')}: only the management account may assume it")
+    reads = re.compile(r"^[a-z0-9-]+:(Get|List|Describe|View|Filter|StartQuery$|StopQuery$)")
+    secrets = re.compile(r"^(ssm:GetParameter|secretsmanager:|s3:GetObject|kms:Decrypt|iam:)", re.I)
+    for st in policy["Statement"]:
+        if st["Effect"] != "Allow":
+            continue
+        for a in [st["Action"]] if isinstance(st["Action"], str) else st["Action"]:
+            if "*" in a or not reads.match(a) or secrets.match(a):
+                problems.append(f"viewer-role-policy.json {st.get('Sid')}: {a} isn't a plain view")
+    tpl = yaml.safe_load((template or (P1 / "out" / "stacks" / "guardrail-godmode.yaml")).read_text())
+    role = next((r["Properties"] for r in tpl["Resources"].values()
+                 if r["Type"] == "AWS::IAM::Role" and r["Properties"].get("RoleName") == "build-runner-viewer"), None)
+    if not role:
+        problems.append("guardrail-godmode has no build-runner-viewer role")
+    elif role.get("ManagedPolicyArns") != ["arn:aws:iam::aws:policy/job-function/ViewOnlyAccess"]:
+        problems.append(f"build-runner-viewer's managed policies are {role.get('ManagedPolicyArns')}, not ViewOnlyAccess alone")
     return problems
 
 
