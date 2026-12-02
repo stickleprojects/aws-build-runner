@@ -55,9 +55,11 @@ check("warn: heavy over half and projected over US$15", [x["key"] for x in a] ==
 check("warn: the title names it, for Kieron's phone", a and a[0]["title"].startswith("Kieron: spellbound3d is shredding"))
 check("no warning: heavy over half but projected under US$15", report.alerts(heavy_week, heavy_week, 12) == [])
 check("no warning: projected over US$15 but mostly light", report.alerts(light_week, light_week, 20) == [])
-check("warn: on track for the US$25 stop, whatever the mix",
-      [x["key"] for x in report.alerts(light_week, light_week, 27)] == ["budget"])
-check("warn: both when both", [x["key"] for x in report.alerts(heavy_week, heavy_week, 27)] == ["heavy", "budget"])
+check("the stop is policy.yaml's max_budget_usd (#143: was a US$25 constant)", report.BUDGET_USD == 29, report.BUDGET_USD)
+check("warn: on track for the stop, whatever the mix",
+      [x["key"] for x in report.alerts(light_week, light_week, 30)] == ["budget"])
+check("no budget warning just under the stop", report.alerts(light_week, light_week, 28) == [])
+check("warn: both when both", [x["key"] for x in report.alerts(heavy_week, heavy_week, 30)] == ["heavy", "budget"])
 
 s = report.summary(week, week, 12.34, now)
 check("summary: a table with both classes and the projection", "| light | heavy |" in s

@@ -17,7 +17,8 @@ guardrails look alive:
   - spellbound3d's pools.json wasn't refused by the launcher (/build/runner/pools-status, #54)
   - our Lambdas are each capped and the concurrency alarm exists (#30 fix 6; AWS's minimum limit is 1,000)
 
-Free calls only: Budgets, CloudWatch, EC2, Lambda and SNS reads, with Claude's read-only CLI profile.
+Free calls only: Budgets, CloudWatch, EC2, Lambda and SNS reads, with Claude's CLI profile for build-runner
+(AWS_CHECK_PROFILE in notify.env). It refuses any other account (AWS_CHECK_ACCOUNT_ID) with an ALERT, never an OK.
 NOT Cost Explorer: its API costs US$0.01 a call, and nothing scheduled may call it (cost_boundary).
 The result goes to Telegram (Kieron's own "AWS daily check" bot; token and chat in
 ~/.config/aws-daily-check/notify.env, chmod 600, written by install.sh), to the log
@@ -97,7 +98,12 @@ def limits() -> dict:
 
 
 def aws(*args) -> dict | list:
-    r = subprocess.run(["aws", *args, "--region", REGION, "--output", "json"], capture_output=True, text=True, timeout=60)
+    # The profile and account come from notify.env (install.sh writes them from config.py's build-runner target).
+    # Until 2026-12-03 (#142) this used the default profile, which after the cut-over (#107) was the old identity
+    # account: the report said OK about an account that no longer ran anything, and build-runner went unchecked.
+    profile = config().get("AWS_CHECK_PROFILE")
+    cmd = ["aws", *args, "--region", REGION, "--output", "json"] + (["--profile", profile] if profile else [])
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if r.returncode:
         raise RuntimeError(f"aws {' '.join(args[:2])}: {r.stderr.strip()[:300]}")
     return json.loads(r.stdout or "{}")
@@ -144,8 +150,21 @@ def usage_budget(acct: str) -> dict | None:
         return None
 
 
+def account_problem(actual: str, expected: str | None) -> str | None:
+    """Why the credentials are in the wrong account (or can't be told apart), else None. Pure, so it's tested.
+    Names only the last 4 digits: the report goes to Telegram and the log."""
+    if not expected:
+        return "it doesn't know which account to check (no AWS_CHECK_ACCOUNT_ID in notify.env); rerun install.sh"
+    if actual != expected:
+        return f"it reached the wrong AWS account (…{actual[-4:]}, not build-runner …{expected[-4:]}); rerun install.sh"
+    return None
+
+
 def gather() -> dict:
     acct = aws("sts", "get-caller-identity")["Account"]
+    wrong = account_problem(acct, config().get("AWS_CHECK_ACCOUNT_ID"))
+    if wrong:
+        raise RuntimeError(wrong)
     d = {"budget": aws("budgets", "describe-budget", "--account-id", acct, "--budget-name", BUDGET)["Budget"],
          "actions": aws("budgets", "describe-budget-actions-for-budget", "--account-id", acct,
                         "--budget-name", BUDGET).get("Actions", []),

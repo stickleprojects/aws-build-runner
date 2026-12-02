@@ -196,6 +196,28 @@ with tempfile.TemporaryDirectory() as d:
 check("the report ends 'sent at <time> by daily_check.py'",
       dc.footer("2026-11-28 11:52") == "sent at 2026-11-28 11:52 by daily_check.py", dc.footer("2026-11-28 11:52"))
 
+# #142 (2026-12-03): after the cut-over the check read the old identity account with the default profile and said OK.
+check("the right account passes", dc.account_problem("111122223333", "111122223333") is None)
+check("another account is refused", "wrong AWS account" in (dc.account_problem("999999999999", "111122223333") or ""))
+check("no expected account is refused, not assumed", "AWS_CHECK_ACCOUNT_ID" in (dc.account_problem("1" * 12, None) or ""))
+check("the refusal names only the last 4 digits", "99999999" not in (dc.account_problem("999999999999", "111122223333") or ""))
+with tempfile.TemporaryDirectory() as d:
+    dc.CONFIG = Path(d) / "notify.env"
+    dc.CONFIG.write_text("AWS_CHECK_PROFILE=build-runner\nAWS_CHECK_ACCOUNT_ID=111122223333\n")
+    os.chmod(dc.CONFIG, 0o600)
+    seen = []
+    real_run = dc.subprocess.run
+    dc.subprocess.run = lambda cmd, **kw: (seen.append(cmd), type("R", (), {
+        "returncode": 0, "stdout": '{"Account": "999999999999"}', "stderr": ""})())[1]
+    try:
+        dc.gather()
+        check("gather() refuses the wrong account", False, "it carried on")
+    except RuntimeError as e:
+        check("gather() refuses the wrong account", "wrong AWS account" in str(e), e)
+    finally:
+        dc.subprocess.run = real_run
+    check("every AWS CLI call passes the profile from notify.env", seen and seen[0][-2:] == ["--profile", "build-runner"], seen)
+
 src = (HERE / "daily_check.py").read_text()
 code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
 check("never calls Cost Explorer (US$0.01 a call)", '"ce"' not in code and "'ce'" not in code and " ce " not in code)
