@@ -21,6 +21,8 @@ cd "$(dirname "$0")"
 NAME=build-runner
 REGION=ap-southeast-2
 PROFILE=build-runner
+CUT_LINE="✂ ---- copying this output for Claude? stop here: the secret is below ----"
+END_LINE="✂ ---- end of the secret ----"
 USER_NAME="${AWS_CLAUDE_USER:?export AWS_CLAUDE_USER (Claude IAM user name) first}"
 export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 delete=""
@@ -73,16 +75,19 @@ read -r key_id secret <<<"$(aws iam create-access-key --user-name "$USER_NAME" \
 [[ "$key_id" =~ ^AKIA && -n "$secret" ]] || { echo "create-access-key returned no key." >&2; exit 1; }
 
 echo "== 5. onto the laptop"
+# The secret comes last, between cut lines, so what's above can be copied to Claude whole (2026-11-30: setup's
+# output is pasted into chat, and the secret sat in the middle of it).
 cat <<MSG
-Made ${key_id}. The secret is shown only this once:
-
-  AWS Access Key ID:     ${key_id}
-  AWS Secret Access Key: ${secret}
-
-In a laptop terminal of your own (not Claude's), run this and paste the two values when it asks:
+Made ${key_id}. In a laptop terminal of your own (not Claude's), run this and paste the two values
+from the box at the end when it asks:
 
   aws configure --profile ${PROFILE}
 
 with region ${REGION} and output json. Then type clear here in CloudShell, and tell Claude
 the profile is there. Claude checks it with: AWS_PROFILE=${PROFILE} aws sts get-caller-identity
+
+${CUT_LINE}
+  AWS Access Key ID:     ${key_id}
+  AWS Secret Access Key: ${secret}   (shown only this once)
+${END_LINE}
 MSG

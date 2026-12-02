@@ -117,6 +117,8 @@ check "python venv"             "as_job 'python3 -m venv /tmp/v && /tmp/v/bin/py
 check "git commit"              "as_job 'rm -rf /tmp/g && git init -q /tmp/g && git -C /tmp/g -c user.name=x -c user.email=x@x commit -q --allow-empty -m x && git -C /tmp/g log --oneline | wc -l'"
 # The web browsers start and draw, as jobs run them (spellbound3d change 0030): downloaded here, only their
 # libraries are in the image. Firefox has no WebGL 2 without a display, even headless (2026-11-24), so xvfb.
+# Firefox gets a second launch: on 2026-11-30 it once reported no WebGL 2 and passed on the rerun of the same
+# image. The output says when the second try was needed, so a flake stays visible; two misses fail the image.
 cat > /tmp/browsers.py <<'PY'
 import sys
 from playwright.sync_api import sync_playwright
@@ -124,10 +126,15 @@ ARGS = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshade
 JS = "() => { const g = document.createElement('canvas').getContext('webgl2'); return g ? g.getParameter(g.VERSION) : null }"
 with sync_playwright() as p:
     name = sys.argv[1]
-    b = getattr(p, name).launch(**({"args": ARGS} if name == "chromium" else {}))
-    gl = b.new_page().evaluate(JS)
-    print(name, b.version, gl)
-    b.close()
+    tries = 2 if name == "firefox" else 1
+    for n in range(1, tries + 1):
+        b = getattr(p, name).launch(**({"args": ARGS} if name == "chromium" else {}))
+        gl = b.new_page().evaluate(JS)
+        version = b.version
+        b.close()
+        if gl:
+            break
+    print(name, version, gl, f"(on try {n} of {tries})" if n > 1 else "")
     sys.exit(0 if gl else 1)
 PY
 chmod 644 /tmp/browsers.py

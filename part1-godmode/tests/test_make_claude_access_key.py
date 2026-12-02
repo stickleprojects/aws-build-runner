@@ -83,6 +83,10 @@ check("with no key, it makes one", rc == 0 and len(made(calls)) == 1, out)
 check("the key is made inside build-runner, for the user", made(calls) and made(calls)[0].startswith("inside ")
       and f"--user-name {USER}" in made(calls)[0], calls)
 check("it shows the secret, once", out.count(SECRET) == 1, out)
+cut = out.find("stop here: the secret is below")
+check("the secret comes only after the cut line, and nothing but its box follows it (2026-11-30)",
+      0 < cut < out.find(SECRET) and "aws configure" not in out[cut:]
+      and out.rstrip().endswith("end of the secret ----"), out)
 check("it gives the laptop command for the build-runner profile", "aws configure --profile build-runner" in out, out)
 check("nothing in the message runs (no backticks or $( in the heredoc)", "clear here in CloudShell" in out, out)
 
