@@ -4,6 +4,9 @@ An on-demand GitHub Actions runner on AWS (Sydney, ap-southeast-2) for the Godot
 `stickleprojects/spellbound3d`, set up so that Claude on this laptop does the AWS work, with an approved allow-list
 of services that can't run up a big bill. **What Claude may do: [part1-godmode/POLICY.md](part1-godmode/POLICY.md).**
 
+**How it all fits together, with diagrams, a Well-Architected review and a Terraform comparison:
+[docs/architecture/](docs/architecture/README.md).**
+
 ## Background
 
 The original note: set up a GitHub runner hosted in AWS, allowing for how hard the CLI and
@@ -109,6 +112,7 @@ part2-runner/
   PLAN.md              design and steps for the spellbound3d runner
 PRICING.md             estimates for every option
 adr/                   architecture decision records; support/ holds each one's research
+docs/architecture/     how it fits together: accounts, runner, guardrails, IaC, Well-Architected review
 .github/workflows/policy.yml   CI: generate, lint, check, store artifact, report applied state
 ```
 
