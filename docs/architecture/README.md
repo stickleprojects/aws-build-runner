@@ -7,6 +7,9 @@ relates our choices to the **AWS Certified Solutions Architect – Associate (SA
 (October 2018). Copies of all three are in `/mnt/Ext4Data/training/AWS-Solutions-Architect-Latest-Resources/`.
 
 The diagrams are [Mermaid](https://mermaid.js.org/), which GitHub and VS Code's Markdown preview draw for you.
+To check them before pushing, render them all offline with [check-diagrams.py](../check-diagrams.py), which runs in
+its own venv (setup in the script):
+`~/.local/share/venvs/mermaid/bin/python -I docs/check-diagrams.py`.
 
 ## Reading order
 
