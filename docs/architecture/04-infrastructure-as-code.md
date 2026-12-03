@@ -102,6 +102,7 @@ per side rebuilds everything ([part1-godmode/README.md](../../part1-godmode/READ
 flowchart TB
   PR["Pull request"] --> CI
   subgraph CI["CI: policy workflow (never touches AWS)"]
+    direction LR
     G["regenerate out/ + POLICY.md"]
     L["lint: parliament (IAM),<br/>cfn-lint (guardrail stacks),<br/>shellcheck"]
     V["about 514 allow/deny checks,<br/>85 regression rules,<br/>offline unit tests"]

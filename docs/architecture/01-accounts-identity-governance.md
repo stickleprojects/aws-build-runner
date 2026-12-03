@@ -84,7 +84,7 @@ action must be allowed by every layer (SAA-C03 task 1.1; Well-Architected **SEC0
 for your organization"**). We use four:
 
 ```mermaid
-flowchart TB
+flowchart LR
   REQ["A request, e.g. ec2:RunInstances<br/>in ap-southeast-2"] --> SCP
   SCP{"1. SCPs at root and OU<br/>Is the service and region<br/>on the org allow-list?<br/>Is org-budget-stop attached?"}
   SCP -- "no" --> DENY["Denied"]

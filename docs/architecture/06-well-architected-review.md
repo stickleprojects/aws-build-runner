@@ -33,16 +33,16 @@ quadrantChart
   quadrant-2 Do first
   quadrant-3 Optional
   quadrant-4 Skip
-  Rotate key on a schedule: [0.15, 0.72]
-  Check org CloudTrail and GuardDuty: [0.2, 0.65]
-  Alarm on Lambda errors: [0.12, 0.45]
-  Lint runner templates: [0.08, 0.25]
+  Rotate key on a schedule: [0.2, 0.75]
+  Check org CloudTrail and GuardDuty: [0.25, 0.63]
+  Alarm on Lambda errors: [0.2, 0.45]
+  Lint runner templates: [0.18, 0.18]
   Egress to 80 and 443 only: [0.3, 0.3]
   Finish rebuild test: [0.45, 0.55]
   Retire key for Roles Anywhere: [0.6, 0.78]
   CI roles into a stack: [0.4, 0.25]
   Graviton runners: [0.7, 0.3]
-  NAT gateway and private subnets: [0.85, 0.2]
+  NAT gateway, private subnets: [0.72, 0.12]
 ```
 
 ---
