@@ -112,6 +112,8 @@ check("node still needs its exact: line (a requirement-only node fails)",
 check("with: may name a requirement-only tool", bad(GOOD + "tool gh 2.46 -\ntool ghx - with:gh\n") is None)
 check("a requirement-only line still needs a valid minimum", bad(GOOD + "tool gh two -\n") is not None)
 check("\"-:\" is not requirement-only", bad(GOOD + "tool gh 2.46 -:x\n") is not None)
+check("a bare-major minimum parses (claude-sdlc's `tool node 22 -`)", bad(GOOD + "tool gh 2 -\n") is None)
+check("a bare-major minimum is still compared with exact:", "minimum" in (bad(swap("tool node 22.13", "tool node 23")) or ""))
 
 # The CLI prints shell assignments that eval safely; a missing file exits 1.
 with tempfile.TemporaryDirectory() as d:
