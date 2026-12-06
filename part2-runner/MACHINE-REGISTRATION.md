@@ -1,8 +1,20 @@
 # Registering a build machine (the contract for projects)
 
-**Status: proposed, with [ADR-0003](../adr/0003-project-owned-images.md).** Details marked **(spike)** are confirmed
+**Status: agreed, with [ADR-0003](../adr/0003-project-owned-images.md).** Details marked **(spike)** are confirmed
 or changed by the spike before anything is built; we'll tell every registered project when they are. Until a project's
 machine has moved, the current bake ([ami/MACHINE-REQUIREMENTS.md](ami/MACHINE-REQUIREMENTS.md)) keeps working.
+
+> **Phase 1: spellbound3d only (now).** Sections 1 and 2 (the registry and `machines.json`), the JSON Schema and the
+> automatic bake after a merge come in phase 2, when the next project needs them. Until then:
+> - **Machines:** `heavy` and `light`, the two pools in today's `pools.json`, which stays as it is. Both boot one AMI
+>   holding both images.
+> - **Fixed paths in spellbound3d:** `tools/runner-image/heavy/Dockerfile` and `tools/runner-image/light/Dockerfile`,
+>   each built with the repo root as context (keep a `.dockerignore`), with health commands
+>   `tools/runner-image/heavy/health.sh` and `tools/runner-image/light/health.sh` (≤ 15 minutes each).
+> - **Variables:** `SDLC_CONTAINER_HEAVY` and `SDLC_CONTAINER_LIGHT`. Kieron sets them to switch, and empties them to
+>   roll back. While they're empty, jobs run on the host exactly as today: the AMI keeps the host tools until a week
+>   after the switch.
+> - **Bakes:** weekly and on request. The Dockerfile checker and everything in sections 3 and 4 apply now.
 
 The deal: **you own what's inside the machine, as a Dockerfile. We own the machine it runs on**: the host OS, the
 runner agent, the job hooks, the lockdown, monitoring, cost and the curfew. We build your Dockerfile into the
