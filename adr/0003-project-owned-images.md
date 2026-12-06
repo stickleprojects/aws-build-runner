@@ -1,8 +1,9 @@
 # ADR-0003: Projects own their build image as a Dockerfile; the platform hosts it
 
-- **Status:** Proposed. Kieron approving this PR accepts the direction and the contract for the spike. The spike (step 1
-  below) can still change details marked **(spike)**. If the spike fails, this ADR goes back to Kieron rather than
-  quietly changing method.
+- **Status:** Accepted (Kieron approved #151, 6 Dec 2026). Phased the same day: spellbound3d's two machines move to
+  Docker first; generalising for more projects waits for the next project that needs it (see Plan). The spike (step 1)
+  can still change details marked **(spike)**. If the spike fails, this ADR goes back to Kieron rather than quietly
+  changing method.
 - **Date:** 6 Dec 2026
 - **Deciders:** Kieron. Claude proposes and builds. spellbound3d's session agreed the brief and writes the first
   Dockerfile.
@@ -156,22 +157,42 @@ as they are, above every project.
 
 ## Plan
 
+Kieron, 6 Dec 2026: move the two machines we have today to Docker and get them working, then generalise when the next
+project needs it.
+
+### Phase 1: spellbound3d's heavy and light machines (now)
+
+Both pools (`aws-spellbound3d-heavy`, `aws-spellbound3d-light`) keep booting **one AMI**, which now holds both images,
+`localhost/spellbound3d/heavy:current` and `localhost/spellbound3d/light:current`. The launcher, `pools.json`, the
+labels and the allowlist don't change. spellbound3d's Dockerfiles and health commands sit at fixed paths in its repo
+(see the contract's "Phase 1" box), so there's no registry or `machines.json` yet.
+
 | Step | What | Time | Cost |
 |---|---|---|---|
-| 0 | This ADR and the contract; spellbound3d writes its heavy Dockerfile to it | today | none |
 | 1 | **Spike** on a throwaway instance: rootless Docker under the runner service, a real `container:` job, an empty `container:` running on the host (on GitHub-hosted runners too, so projects without the variable see no change), claude-sdlc's composite actions (setup-stack, install-claude.sh) and gh wrapper inside the container, Chromium and Godot inside, IMDS block, egress cap, blocked pulls, `NoNewPrivileges`, AppArmor | ≈1 day | cents |
-| 2 | Bake and smoke test per registration; the base image and its build | 2–3 days | cents per bake |
-| 3 | Registry, `machines.json` and its schema, the Dockerfile checker, the hourly change check, launcher, pools, tags, usage report and budgets per registration | 2–3 days | automatic bakes ≤ ≈US$2.40/month per machine |
-| 4 | spellbound3d heavy on the new image beside the old one; switch; retire the tool lists and `setup.sh`'s tool installs | ≈1 day | the old image's snapshots go |
+| 2 | The base image and its monthly rebuild (GHCR, public); the Dockerfile checker, published for projects' CI | ≈0.5 day | free |
+| 3 | Bake: rootless Docker on the host, both images built into the AMI, `baked.json`, in-container smoke checks and both health commands | ≈1.5 days | cents per bake |
+| 4 | **Side by side:** the new AMI still has today's host tools, so jobs without `container:` run as now. Kieron sets `SDLC_CONTAINER_HEAVY` and `SDLC_CONTAINER_LIGHT` to switch; emptying them rolls back | ≈0.5 day | |
+| 5 | After a week without a rollback: drop the host tool installs, the tool lists and the version seds | ≈0.5 day | the snapshot shrinks |
+
+About **4 days**. Snapshots for the 3 kept images (US$/month, today ≈1.70): ≈2.50–3.00 during step 4, while the AMI
+holds both the host tools and the images; ≈1.80–2.30 after step 5. Bakes stay weekly and on request.
+
+### Phase 2: generalise, when the next project needs it
+
+| What | Time |
+|---|---|
+| `registry/projects.json` and `machines.json` (with its schema); one AMI per registered machine; launcher and pools per registration; per-project allowlists | ≈2–3 days |
+| `project`/`machine` tags, the usage report and an AWS Budget per project; the hourly change check that bakes after a merge (≤ ≈US$2.40/month per machine) | ≈2 days |
 
 If the spike fails on rootless Docker, it tries option D (rootless Podman) the same day. If that fails too, this comes
 back to Kieron with what failed.
 
 ## Consequences
 
-- `MACHINE-REQUIREMENTS.md`, the two-list merge and every version sed retire after step 4. Until then, today's bake
-  keeps working unchanged.
-- `pools.json` becomes part of `machines.json`; the launcher reads both during the move.
+- `MACHINE-REQUIREMENTS.md`, the two-list merge and every version sed retire at phase 1's step 5. Until then, today's
+  bake keeps working unchanged.
+- In phase 2, `pools.json` becomes part of `machines.json`; the launcher reads both during the move.
 - Projects take on writing and updating their Dockerfiles; the platform takes on the base image's monthly rebuild.
 - The kill switch already deletes AMIs and snapshots, so it covers every registration's images.
 

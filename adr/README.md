@@ -7,7 +7,7 @@ behind a decision goes in [support/](support/), named after the ADR's number.
 | --- | --- | --- |
 | [0001](0001-spellbound3d-pipeline-split.md) | How spellbound3d's pipelines use the laptop and AWS | Accepted |
 | [0002](0002-framework-as-removable-island.md) | The build-machine framework as a removable island | Proposed |
-| [0003](0003-project-owned-images.md) | Projects own their build image as a Dockerfile; the platform hosts it | Proposed |
+| [0003](0003-project-owned-images.md) | Projects own their build image as a Dockerfile; the platform hosts it | Accepted |
 
 ## How it works
 
