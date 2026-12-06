@@ -21,7 +21,7 @@ what it needs in every job and keep every job on a supported LTS.
 
 **Decision asked of Kieron:** adopt option A, start with the one-day spike, and treat the contract as the target the
 spike tests. Running cost: about **US$0.10–0.45/month more per machine class** than today's way of baking; one-off
-build work of about 1.5–2 weeks.
+build work of about 2 weeks.
 
 ## Context
 
@@ -120,7 +120,8 @@ nothing is pulled when a job starts. Each machine gets its own AMI, its own SSM 
 base digest, the image digest and the image's own versions file.
 
 **Run.** One job per instance, as today. The runner agent, the job-started hook and the allowlists run on the host.
-The project's workflow names the image with `container:`; the job's steps run inside it. The rootless Docker daemon has
+The project's workflow names the image with `container: ${{ vars.<variable> }}`, a repository variable holding
+`localhost/<project>/<machine>:current`, so shared workflows carry no project names; the job's steps run inside it. The rootless Docker daemon has
 no route to any registry (a dead proxy for pulls, **(spike)**), so a job can only use images baked into the AMI, and a
 mistyped or unbaked tag fails fast instead of pulling.
 
@@ -129,13 +130,20 @@ mistyped or unbaked tag fails fast instead of pulling.
 change **(spike: prove both from inside a container)**. The job still has no sudo and no root on the host: root inside
 the container is the runner user outside it.
 
+**Bakes on change.** An hourly check in this repo (GitHub Actions, free on a public repo) compares each registered
+machine's Dockerfile, context and `machines.json` on the project's `main` with the last bake, and starts a bake when
+they changed: at most one automatic bake per machine a day, ≈US$0.06–0.08 each, so at worst ≈US$2.40/month per
+machine. No cross-repo token is needed. The bake also adds `/etc/build-image/baked.json` (commit, digests, time) as a
+last layer, and the contract's checkable rules are published as a JSON Schema and a Dockerfile checker that projects
+run in their own CI before merging.
+
 **Smoke test, per machine.** Today's host checks, plus: from inside the image, IMDS is unreachable and uploads are
 capped; a pull of an unbaked tag fails; then the project's health command, inside the image, must exit 0 within its
 time limit. Only then is the AMI promoted.
 
 **Rollback to the laptop.** Two ways, and the project picks:
-1. The workflow sets `container:` only when `SDLC_RUNNER_HEAVY` names an AWS label, so on the laptop the job runs on
-   the host as today **(spike: confirm an empty `container:` runs on the host)**.
+1. Kieron flips the container variable to empty along with `SDLC_RUNNER_HEAVY`, so on the laptop the job runs on the
+   host as today **(spike: confirm an empty `container:` runs on the host)**.
 2. Later, the laptop runner runs the same image under rootless Docker, for full parity. A script in this repo builds it
    locally from the same Dockerfile.
 
@@ -151,9 +159,9 @@ as they are, above every project.
 | Step | What | Time | Cost |
 |---|---|---|---|
 | 0 | This ADR and the contract; spellbound3d writes its heavy Dockerfile to it | today | none |
-| 1 | **Spike** on a throwaway instance: rootless Docker under the runner service, a real `container:` job, Chromium and Godot inside, IMDS block, egress cap, blocked pulls, `NoNewPrivileges`, AppArmor | ≈1 day | cents |
+| 1 | **Spike** on a throwaway instance: rootless Docker under the runner service, a real `container:` job, an empty `container:` running on the host (on GitHub-hosted runners too, so projects without the variable see no change), claude-sdlc's composite actions (setup-stack, install-claude.sh) and gh wrapper inside the container, Chromium and Godot inside, IMDS block, egress cap, blocked pulls, `NoNewPrivileges`, AppArmor | ≈1 day | cents |
 | 2 | Bake and smoke test per registration; the base image and its build | 2–3 days | cents per bake |
-| 3 | Registry, `machines.json`, launcher, pools, tags, usage report and budgets per registration | 1–2 days | none extra |
+| 3 | Registry, `machines.json` and its schema, the Dockerfile checker, the hourly change check, launcher, pools, tags, usage report and budgets per registration | 2–3 days | automatic bakes ≤ ≈US$2.40/month per machine |
 | 4 | spellbound3d heavy on the new image beside the old one; switch; retire the tool lists and `setup.sh`'s tool installs | ≈1 day | the old image's snapshots go |
 
 If the spike fails on rootless Docker, it tries option D (rootless Podman) the same day. If that fails too, this comes
