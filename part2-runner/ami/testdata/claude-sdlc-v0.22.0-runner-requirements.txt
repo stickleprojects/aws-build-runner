@@ -1,0 +1,54 @@
+# What the framework's synced workflows and the scripts they run take from the runner machine,
+# rather than installing it themselves (#232). The consumer's own stack (.github/actions/
+# setup-stack) is the consumer's business and isn't listed here. A runner image bake can read this
+# file alongside the consumer's own list, e.g. aws-build-runner's bake beside spellbound3d's
+# tools/runner-smoke/machine-requirements.txt.
+#
+# The format is the one agreed between spellbound3d and aws-build-runner (aws-build-runner's
+# part2-runner/ami/MACHINE-REQUIREMENTS.md), so one reader takes both:
+#
+#   tool <name> <minimum, or -> <install: exact:<version>, distro:<apt package>, with:<tool>, or ->
+#   sha256 <tool> <file> <hash>      the official linux-x64 download of an exact version
+#
+# An install of `-` states a minimum only: another list installs the tool, here the consumer's own,
+# which owns the pin. The framework pins exactly only what it owns, so a consumer's version bumps
+# never clash with it. Where a tool is in both lists, the bake merges them (agreed with
+# aws-build-runner, 30 Nov 2026): distro packages are the union, the higher minimum wins, an exact
+# pin beats a distro package if it meets both minimums, the consumer's exact pin wins if it meets
+# this file's minimum (or the bake fails, naming both lines), and two sha256 lines for one file
+# must match.
+#
+# A minimum is what the scripts need (a feature they use), or a known-good version where that's
+# all that's known: the framework's tests fake gh and don't prove any version. `-` means present.
+# tests/scripts/test_runner_requirements.py checks the format, and that every command these
+# workflows and scripts call is listed or is in every Ubuntu image.
+#
+# Not listed, since every Ubuntu image has them: coreutils, sed, grep, awk, findutils.
+# Not listed, since a job installs its own pinned copy: Claude Code (install-claude.sh, into the
+# job's temp folder, #136) and Bun (claude-code-action sets it up).
+
+# The scripts use `mapfile -d ''` (bash 4.4).
+tool bash 4.4 distro:bash
+
+tool git - distro:git
+tool make - distro:make
+tool curl - distro:curl
+tool jq - distro:jq
+
+# The status posts, the review threads and the gates (check-gate.sh, descopes-status.sh,
+# review-threads.sh, request-review.sh). 2.46 is known-good, not a tested lower bound. The consumer
+# pins it (spellbound3d's list does, aws-build-runner #59).
+tool gh 2.46 -
+
+# The pipeline's tool (.sdlc/src/sdlc, run as `python3 -m sdlc.cli` by sdlc.mk and the scripts)
+# reads change.toml with tomllib (3.11).
+tool python3 3.11 distro:python3
+
+# install-claude.sh installs Claude Code with npm, and Claude Code 2.1.322 needs node 22 or later
+# (its engines). Ubuntu 24.04's nodejs package is 18, so the consumer's list installs and pins node
+# from nodejs.org.
+tool node 22 -
+tool npm - with:node
+
+# agent-identity.sh signs the agent App's token request with it, where the repo has an agent App.
+tool openssl - distro:openssl

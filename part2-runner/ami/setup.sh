@@ -60,13 +60,25 @@ UV_VERSION="$(sed -nE 's/^ *UV_VERSION: *"?([0-9][0-9.]*)"?.*/\1/p' "$SB3D/.gith
 [[ -n "${GODOT_VERSION:-}" && -n "$CLAUDE_CODE_VERSION" && -n "$UV_VERSION" ]]
 say "pins from spellbound3d ${sb3d_commit:0:12}: Godot ${GODOT_VERSION}, Claude Code ${CLAUDE_CODE_VERSION}, uv ${UV_VERSION}"
 
-say "machine requirements: spellbound3d's tools/runner-smoke/machine-requirements.txt (ami/MACHINE-REQUIREMENTS.md)"
+say "machine requirements: spellbound3d's list and claude-sdlc's, merged (ami/MACHINE-REQUIREMENTS.md)"
 # What make check takes from the machine, owned by spellbound3d: its distro packages, and node at an exact
 # version checked against the file's own SHA-256 (not Ubuntu's v18, which broke renovate-check, #45).
-# The reader fails the bake on a missing file, no node line, an unknown kind, or a pin outside its range.
-req="$(python3 "$FILES/machine_requirements.py" "$SB3D/tools/runner-smoke/machine-requirements.txt")"
+# Merged with the framework's list that claude-sdlc syncs into the same checkout (#147), so the image matches
+# the framework version spellbound3d has synced. That one may be missing (a consumer needn't use claude-sdlc).
+# The reader fails the bake on a missing consumer file, no node line, an unknown kind, a pin outside a range,
+# or two lists that disagree (naming both lines).
+REQ_CONSUMER="$SB3D/tools/runner-smoke/machine-requirements.txt"
+REQ_FRAMEWORK="$SB3D/.sdlc/runner-requirements.txt"
+req="$(python3 "$FILES/machine_requirements.py" "$REQ_CONSUMER" "$REQ_FRAMEWORK")"
 eval "$req"
-say "  apt: ${APT_PACKAGES}; node ${NODE_VERSION}; drivers: ${DRIVERS:-none}"
+# The framework release the consumer synced, and its commit: claude-sdlc's .sdlc/version ("owner/repo@tag", then the sha).
+sdlc_release=absent sdlc_commit=absent
+if [[ "$FRAMEWORK_LIST" == present ]]; then
+  sdlc_release="$(sed -n '1{/^[A-Za-z0-9._-]*\/[A-Za-z0-9._-]*@[A-Za-z0-9._-]*$/p}' "$SB3D/.sdlc/version" 2>/dev/null || true)"
+  sdlc_commit="$(sed -n '2{/^[0-9a-f]\{40\}$/p}' "$SB3D/.sdlc/version" 2>/dev/null || true)"
+  : "${sdlc_release:=unknown}" "${sdlc_commit:=unknown}"
+fi
+say "  apt: ${APT_PACKAGES}; node ${NODE_VERSION}; drivers: ${DRIVERS:-none}; framework list: ${FRAMEWORK_LIST} (${sdlc_release})"
 # shellcheck disable=SC2086 # one word per package, checked by the reader
 apt-get install -y -q --no-install-recommends $APT_PACKAGES
 # Ahead of the consumer (MACHINE-REQUIREMENTS.md, "Adding a tool"): tools a consumer needs but can't list yet,
@@ -92,6 +104,11 @@ if [[ -n "${GH_VERSION:-}" ]]; then
   rm -rf "/tmp/${GH_FILE}" "/tmp/${GH_FILE%.tar.gz}"
   [[ "$(/usr/local/bin/gh --version | head -1)" == "gh version ${GH_VERSION} "* ]]
 fi
+# Every tool both lists name, on ghrunner's PATH, at the merged minimum and inside every range: the rule that a
+# minimum must be met by something that installs it (e.g. claude-sdlc's `tool python3 3.11` on Ubuntu's python3).
+# Run as ghrunner, as jobs are; the reader is copied out of /opt/bake so ghrunner can read it.
+install -m 644 "$FILES/machine_requirements.py" /run/machine_requirements.py
+as_runner "python3 -I /run/machine_requirements.py verify '$REQ_CONSUMER' '$REQ_FRAMEWORK'"
 
 say "GitHub Actions runner (latest release, SHA-256 checked)"
 release="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest)"
@@ -211,8 +228,13 @@ jq -n -c \
   --arg make "$(v 'make --version | head -1')" \
   --arg gh "$(v 'gh --version | head -1')" \
   --arg playwright "$PLAYWRIGHT_VERSION" --arg browsers "$WEB_BROWSERS" --arg drivers "$DRIVERS" \
+  --arg fw_list "$FRAMEWORK_LIST" --arg sdlc_release "$sdlc_release" --arg sdlc_commit "$sdlc_commit" \
   '{built: $built, base_ami: $base, os: $os, spellbound3d_commit: $sb3d,
     godot_pinned: $godot_pinned, runner_smoke: $runner_smoke,
+    requirements: {consumer: {file: "tools/runner-smoke/machine-requirements.txt", commit: $sb3d},
+                   framework: (if $fw_list == "present"
+                               then {file: ".sdlc/runner-requirements.txt", release: $sdlc_release, commit: $sdlc_commit}
+                               else "absent" end)},
     runner: {version: $runner, dir: "/opt/github-runners/spellbound3d", user: "ghrunner",
              home: "/opt/github-runners/spellbound3d/home"},
     tools: {godot: $godot, claude_code: $claude, uv: $uv, gitleaks: $gitleaks, node: $node, npm: $npm,

@@ -96,8 +96,12 @@ Both sides hold to these:
 claude-sdlc syncs a second list into each consumer: `.sdlc/runner-requirements.txt`, the tools its workflows and
 scripts take from the runner. It uses this format. Its first release with the file has no `exact:` pins: only
 `distro:` and requirement-only lines. The bake reads it from the same consumer checkout as the consumer's own list,
-so the image matches the framework version the consumer has synced. **Not built yet:** today the bake reads only the
-consumer's list. Reading both comes after #17.
+so the image matches the framework version the consumer has synced (#147, built 2026-12-06). The manifest records
+both lists in `requirements`: the consumer's commit, and the claude-sdlc release and commit from `.sdlc/version`.
+
+**If `.sdlc/runner-requirements.txt` is missing,** the bake goes on with the consumer's list alone, and the manifest
+says `"framework": "absent"`: a consumer needn't use claude-sdlc. A file that's there but unreadable fails the bake.
+`node`'s `exact:` line stays in the consumer's list; the framework's list needn't name node.
 
 When a tool is in both lists, they merge like this (agreed 2026-11-30 by aws-build-runner, claude-sdlc and
 spellbound3d; claude-sdlc's file header and spellbound3d's README state the same rules):
@@ -111,8 +115,16 @@ spellbound3d; claude-sdlc's file header and spellbound3d's README state the same
 | a `sha256` line for the same file | the same hash, or the bake fails |
 | `range` lines | the installed version must be inside both |
 
+| anything else (e.g. `distro:` in one, `with:` in the other) | the bake fails, naming both lines |
+
 After merging, the bake fails if a tool's merged minimum isn't met by anything that installs it: for example
-`tool node 22 -` in the framework's list with no `exact:` node in the consumer's.
+`tool node 22 -` in the framework's list with no `exact:` node in the consumer's. An `exact:` pin is checked
+before anything installs. Everything else is checked on the built machine, as ghrunner (`machine_requirements.py
+verify`): every tool in either list must be on `PATH`, and a tool with a minimum or a range must report a version
+inside them (the first dotted number of `<tool> --version`). That's how a minimum on a `distro:` package is checked,
+e.g. claude-sdlc's `tool python3 3.11 distro:python3` (Ubuntu 24.04 has 3.12). Every failure is listed, then the
+bake fails. Tests: `test_machine_requirements.py`, with a copy of claude-sdlc v0.22.0's real list in
+[testdata/](testdata/).
 
 The rule in "Adding a tool" applies to the framework's list too: it tells us before a release adds a tool or an
 `exact:` pin, so we can bake ahead of it.
