@@ -338,6 +338,15 @@ def footer(stamp: str) -> str:
 
 
 def main(argv) -> int:
+    # Only the plain run sends. 2026-12-08: `daily_check.py --help` ran the full check and sent Kieron an extra
+    # Telegram, so help prints and anything unknown stops before any check or message.
+    if any(a in ("-h", "--help") for a in argv):
+        print(__doc__)
+        return 0
+    unknown = [a for a in argv if a not in ("--print", "--telegram-chats")]
+    if unknown:
+        print(f"daily_check.py: unknown option {' '.join(unknown)} (sent nothing)\n{__doc__}", file=sys.stderr)
+        return 2
     if "--telegram-chats" in argv:
         token = config().get("AWS_CHECK_TELEGRAM_BOT_TOKEN", "")
         for u in telegram("getUpdates", token).get("result", []) if token else []:
