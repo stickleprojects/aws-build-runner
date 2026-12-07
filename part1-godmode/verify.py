@@ -162,6 +162,9 @@ def build_cases(p, cfg):
     add(Case("tag:GetResources", {"user": "allowed", "role": "denied"}, region=home))
     add(Case("iam:GetRole", {"user": "allowed", "role": "denied"}, region=GLOBAL_REGION))
     add(Case("ce:GetCostAndUsage", {"user": "allowed", "role": "denied"}, region=GLOBAL_REGION))
+    # 2026-12-08: the boundary lets a role read a budget (the usage report's role), never change one.
+    add(Case("budgets:ViewBudget", "allowed", f"arn:aws:budgets::{acct}:budget/guardrail-monthly", region=GLOBAL_REGION))
+    add(Case("budgets:ModifyBudget", "denied", f"arn:aws:budgets::{acct}:budget/guardrail-monthly", region=GLOBAL_REGION))
     add(Case("sts:GetCallerIdentity", "allowed", region=GLOBAL_REGION))
     # SNS: listing only, for the user, in Sydney (checking the alert emails and the stops' wiring).
     # Nothing that publishes, subscribes or changes a topic: that could silence or fire the kill switch.
