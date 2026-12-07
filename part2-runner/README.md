@@ -21,6 +21,11 @@ every 5 min ──> launcher: catches missed webhooks; reaps runners > 90 min, o
   (periodic full check, movie, web) queue while no launcher is on. The workflows don't change.
 - **Image**: Ubuntu 24.04 baked with the Actions runner, Godot 4.7.2 and the local runner's
   `job-started.sh` safety check.
+- **A job failed or was cancelled on an `aws-*` runner? Should you just re-run it?** Any Claude session on the
+  laptop can check: `AWS_PROFILE=build-runner python3 -I part2-runner/why-did-my-job-fail.py RUN_ID` (read-only).
+  For each attempt it says RESUBMIT (Spot reclaim: not your code), ESCALATE (a job's 4th reclaim: tell Kieron),
+  WAIT (curfew) or DON'T RESUBMIT (time limit, kill switch, memory, or the job's own failure), and why.
+  Run it within 14 days (log retention); `--json` for scripts.
 - **Cost**: ≈ US$16–20/month at the busiest observed load (spot), ≈ US$33 on demand only;
   every alternative is priced in [../PRICING.md](../PRICING.md).
 

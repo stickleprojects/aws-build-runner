@@ -799,7 +799,7 @@ def launcher_sees_its_own_launches_before_ec2_does():
     r.ghapp.revoke = lambda *a, **k: None
     r.GitHub = lambda token: type("G", (), {"paged": lambda self, *a: []})()
     heavy = next(p for p in r.POOLS if r.POOLS[p].get("class") == "heavy")
-    r.queued_jobs = lambda gh: [{"id": 548, "pool": heavy, "created_at": "2026-11-18T02:12:00Z"}]
+    r.queued_jobs = lambda gh, started=None: [{"id": 548, "pool": heavy, "created_at": "2026-11-18T02:12:00Z"}]
     r.live_instances = lambda: []  # EC2 doesn't list the first run's instance yet
     r.launch = launch
     r.terminate = lambda ids: None
@@ -2184,6 +2184,77 @@ def usage_report_takes_the_stop_from_policy(text=None):
     if "max_budget_usd" not in code:
         problems.append("usage/report.py: doesn't read max_budget_usd from policy.yaml")
     return problems
+
+
+@rule("2026-12-07 (#153): a runner registered and took spellbound3d CI run 47751647269's check job while the runs API still "
+      "listed the job as queued, so the next launcher run started a second instance (idle 12 min). It happened again "
+      "at 15:59 with the webhook re-adding a job the runner had already taken.")
+def launcher_waits_when_a_busy_runner_took_a_queued_job():
+    import contextlib
+    import importlib.util
+    import time as _time
+    lam = P2 / "stack" / "lambda"
+    sys.path.insert(0, str(lam))
+    try:
+        spec = importlib.util.spec_from_file_location("runner_153", lam / "runner.py")
+        r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(r)
+    finally:
+        sys.path.remove(str(lam))
+    store, launched, reads = {"/build/github/app-id": "1", "/build/github/app-private-key": "k"}, [], []
+
+    class NotFound(Exception):
+        response = {"Error": {"Code": "ParameterNotFound"}}
+
+    def get(Name, **_):
+        if Name not in store:
+            raise NotFound()
+        return {"Parameter": {"Value": store[Name]}}
+
+    ssm = type("SSM", (), {"get_parameter": lambda self, **k: get(**k),
+                           "put_parameter": lambda self, Name, Value, **k: store.__setitem__(Name, Value),
+                           "delete_parameter": lambda self, Name: store.pop(Name, None)})()
+    heavy = next(p for p in r.POOLS if r.POOLS[p].get("class") == "heavy")
+    name = "aws-1464056-ce55b6"  # the real ids are 12 digits, which look like account ids
+
+    def runs_api(gh, started=None):
+        # 15:47:18: the job still shows as queued; a moment later the API lists it as started by that runner.
+        reads.append(1)
+        if len(reads) == 1:
+            return [{"id": 1464056, "pool": heavy, "created_at": "2026-12-07T04:46:50Z"}]
+        if started is not None:
+            started[1464056] = name
+        return []
+
+    def launch(gh, job_id, pool):
+        launched.append(job_id)
+        return {"id": f"i-{len(launched)}", "name": f"aws-{job_id}-y", "runner_id": "1", "job_id": str(job_id),
+                "pool": pool, "spot": True, "type": "c7i.large", "launched": _time.time()}
+
+    r.aws = lambda service: ssm
+    r.lock = lambda *a, **k: contextlib.nullcontext()
+    r.parameter = lambda n: get(n)["Parameter"]["Value"]
+    r.curfew_override = lambda: {}
+    r.curfew.state = lambda *a, **k: {"active": False, "reason": "open"}
+    r.ghapp.installation_token = lambda *a, **k: "tok"
+    r.ghapp.revoke = lambda *a, **k: None
+    r.GitHub = lambda token: type("G", (), {"paged": lambda self, *a: [{"name": name, "id": 9, "busy": True,
+                                                                        "status": "online"}]})()
+    r.queued_jobs = runs_api
+    r.live_instances = lambda: [{"id": "i-074fa13658ce5157d", "name": name, "runner_id": "9",
+                                 "job_id": "1464056", "pool": heavy, "spot": True, "type": "c7i.large",
+                                 "launched": _time.time() - 19}]
+    r.launch = launch
+    r.terminate = lambda ids: None
+    r.sleep = lambda s: None
+    try:
+        r.launcher({"source": "schedule"}, None)
+    except Exception as e:
+        return [f"launcher() failed in the replay: {type(e).__name__}: {e}"]
+    if launched:
+        return [f"a busy runner had taken the job the runs API still listed as queued, and the launcher started "
+                f"{len(launched)} more instance(s) for it (want 0)"]
+    return []
 
 
 def main():

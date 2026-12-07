@@ -302,12 +302,13 @@ import contextlib  # noqa: E402
 import curfew as curfew_mod  # noqa: E402
 
 calls = {"terminated": [], "launched": [], "removed": []}
+runner.sleep = lambda s: None  # #153's wait: no real sleeping in tests
 runner.lock = lambda *a, **k: contextlib.nullcontext()
 runner.ghapp.installation_token = lambda *a, **k: "tok"
 runner.ghapp.revoke = lambda *a, **k: None
 runner.GitHub = lambda token: type("G", (), {"paged": lambda self, *a: [{"name": "aws-1-x", "id": 3, "busy": True,
                                                                          "status": "online"}]})()
-runner.queued_jobs = lambda gh: [{"id": 11, "pool": L, "created_at": 0}]
+runner.queued_jobs = lambda gh, started=None: [{"id": 11, "pool": L, "created_at": 0}]
 runner.live_instances = lambda: [{"id": "i-1", "name": "aws-1-x", "runner_id": 3, "job_id": "1", "pool": L,
                                   "spot": True, "type": "c7i.large", "launched": time.time() - 60}]
 runner.terminate = lambda ids: calls["terminated"].extend(ids)
@@ -367,7 +368,7 @@ params.pop(runner.LAUNCHES, None)
 params.pop(curfew_mod.PARAMETER, None)  # the /stop above
 H = "aws-heavy"
 runner.GitHub = lambda token: type("G", (), {"paged": lambda self, *a: []})()  # no registrations listed yet
-runner.queued_jobs = lambda gh: [{"id": 548, "pool": H, "created_at": "2026-11-18T02:12:00Z"},
+runner.queued_jobs = lambda gh, started=None: [{"id": 548, "pool": H, "created_at": "2026-11-18T02:12:00Z"},
                                  {"id": 237, "pool": L, "created_at": "2026-11-18T02:12:00Z"}]
 runner.live_instances = lambda: []  # EC2 lists nothing yet: the lag
 for k in calls:
@@ -409,6 +410,69 @@ bad = FakeSSM()
 bad.params[runner.LAUNCHES] = "not json"
 check("#47: an unreadable record is ignored, not fatal", runner.read_launches(bad) == [])
 check("#47: no record yet is an empty list", runner.read_launches(FakeSSM()) == [])
+
+# --- #153 (2026-12-07): a runner that has just taken a job is busy while the runs API still lists the job as queued
+params.pop(runner.LAUNCHES, None)
+runner.time.time = lambda: at_sydney(15)  # outside the curfew, whatever the real hour
+runner.LAG_SLEEPS = []
+runner.sleep = lambda s: runner.LAG_SLEEPS.append(s)
+spare = {"id": "i-spare", "name": "aws-1-spare", "runner_id": 5, "job_id": "1", "pool": H, "spot": True,
+         "type": "c7i.large", "launched": at_sydney(15) - 700}
+runner.live_instances = lambda: [spare]
+runner.GitHub = lambda token: type("G", (), {"paged": lambda self, *a: [{"name": "aws-1-spare", "id": 5,
+                                                                         "busy": True, "status": "online"}]})()
+reads = []
+
+
+def lagging_api(gh, started=None):
+    """First read: the job still shows as queued. Later reads: the runs API has caught up."""
+    reads.append(1)
+    if len(reads) == 1:
+        return [{"id": 99, "pool": H, "created_at": "2026-12-07T04:59:13Z"}]
+    if started is not None:
+        started[99] = "aws-1-spare"
+    return []
+
+
+runner.queued_jobs = lagging_api
+calls["launched"].clear()
+runner.launcher({"source": "webhook", "job_id": 99, "pool": H}, None)
+check("#153: a busy runner that took the 'queued' job: nothing launches", calls["launched"] == [], str(calls))
+check("#153: ...after one wait and a second read", runner.LAG_SLEEPS == [runner.TAKEN_JOB_LAG] and len(reads) == 2,
+      f"{runner.LAG_SLEEPS} {len(reads)}")
+
+
+def finishing_elsewhere(gh, started=None):
+    """The busy runner is finishing a job in a run that just completed: job 98 stays queued."""
+    reads.append(1)
+    return [{"id": 98, "pool": H, "created_at": "2026-12-07T05:10:00Z"}]
+
+
+runner.queued_jobs = finishing_elsewhere
+reads.clear()
+runner.LAG_SLEEPS.clear()
+runner.launcher({"source": "webhook", "job_id": 98, "pool": H}, None)
+check("#153: a job still queued after the wait gets its launch (no job waits for the 5-minute run)",
+      calls["launched"] == [98] and runner.LAG_SLEEPS == [runner.TAKEN_JOB_LAG], str(calls))
+
+
+def started_elsewhere(gh, started=None):
+    if started is not None:
+        started[98] = "aws-1-spare"
+    return []
+
+
+runner.queued_jobs = started_elsewhere
+calls["launched"].clear()
+runner.LAG_SLEEPS.clear()
+runner.launcher({"source": "webhook", "job_id": 98, "pool": H}, None)
+check("#153: the webhook doesn't re-add a job the runs API lists as started", calls["launched"] == []
+      and runner.LAG_SLEEPS == [], str(calls))
+idle_named = [{"name": "aws-1-spare", "busy": True}]
+check("#153: a busy runner a started job names isn't waited on",
+      runner.busy_with_unlisted_job([spare], idle_named, {"aws-1-spare"}) == [])
+check("#153: ...an idle one isn't either", runner.busy_with_unlisted_job([spare], [{"name": "aws-1-spare"}], set()) == [])
+runner.time.time = real_time
 
 # --- curfew warnings at T-15 and T-5 (Kieron, 2026-11-27): Telegram, once per stop and stage, only with jobs
 class WarnSSM:

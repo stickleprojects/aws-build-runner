@@ -184,6 +184,9 @@ jobs:
       - name: Runner curfew tests (offline)
         run: python3 -I part2-runner/stack/test_curfew.py
 
+      - name: why-did-my-job-fail verdicts (offline)
+        run: python3 -I part2-runner/test_why_did_my_job_fail.py
+
       - name: Runner deploy schedule tests (offline)
         run: python3 -I part2-runner/stack/test_deploy_schedule.py
 
