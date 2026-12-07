@@ -307,7 +307,17 @@ def evaluate(d: dict, now: dt.datetime, lim: dict) -> tuple[str, list[str], list
 
     state = "ALERT" if alerts else "WARN" if warns else "OK"
     fc_text = f", forecast US${forecast:.2f}" if forecast is not None else ""
-    usage_text = f", usage before credits US${usage:.2f}" if usage is not None else ""
+    usage_text = ""
+    if usage is not None:
+        # After credits (Kieron, 2026-12-08): the share credits paid so far, and the month's pace before and after them.
+        paid = min(1.0, max(0.0, 1 - spend / usage)) if usage > 0 else None
+        usage_text = f", usage before credits US${usage:.2f}"
+        if paid is not None:
+            usage_text += f" (credits paid {paid:.0%})"
+            if elapsed > 0.1:
+                pace = usage / elapsed
+                usage_text += (f"; month on pace for ≈US${pace:.2f} usage, ≈US${pace * (1 - paid):.2f} after credits "
+                               "while they last")
     summary = (f"AWS {state}: US${spend:.2f} spent this month{fc_text} (stop US${limit:g}, ceiling US${lim['ceiling']:g})"
                f"{usage_text}; {len(d['instances'])} instance(s) running")
     return summary, alerts, warns

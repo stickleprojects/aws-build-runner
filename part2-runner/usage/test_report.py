@@ -61,6 +61,29 @@ check("warn: on track for the stop, whatever the mix",
 check("no budget warning just under the stop", report.alerts(light_week, light_week, 28) == [])
 check("warn: both when both", [x["key"] for x in report.alerts(heavy_week, heavy_week, 30)] == ["heavy", "budget"])
 
+# --- after credits (Kieron, 2026-12-08): the whole account's spend after credits, and runners' projection after them
+paid = {"usage": 3.76, "net": 0.0}                      # 8 Dec 2026: credits paid it all
+check("credits: all paid is 100% cover", report.credit_cover(paid) == 1.0)
+check("credits: half paid", abs(report.credit_cover({"usage": 10, "net": 5}) - 0.5) < 1e-9)
+check("credits: none left is 0% cover", report.credit_cover({"usage": 10, "net": 10}) == 0.0)
+check("credits: unknown without Budgets, or with no usage yet",
+      report.credit_cover(None) is None and report.credit_cover({"usage": 0, "net": 0}) is None)
+check("credits: never over 100% or under 0%", report.credit_cover({"usage": 10, "net": -2}) == 1.0
+      and report.credit_cover({"usage": 10, "net": 12}) == 0.0)
+check("after credits: the projection times what credits don't pay", report.after_credits(16, 0.25) == 12.0)
+a = report.alerts(heavy_week, heavy_week, 16.11, paid)
+check("warn: the title adds the figure after credits", a and a[0]["title"].endswith("(US$0 after credits)"), str(a))
+check("warn: the body gives actual spend after credits too", "spent **US$0.00**" in a[0]["body"]
+      and "usage US$3.76" in a[0]["body"] and "credits paid 100%" in a[0]["body"], a[0]["body"])
+check("warn: ...and still fires on usage before credits (the stop does)", [x["key"] for x in a] == ["heavy"])
+a = report.alerts(heavy_week, heavy_week, 16.11)
+check("warn: without Budgets the title is as before, and says it's unknown",
+      a[0]["title"].endswith("this month") and "couldn't read AWS Budgets" in a[0]["body"], str(a))
+check("summary: the after-credits line", "Runners projected **≈ US$0.00** after credits"
+      in report.summary(week, week, 12.34, now, account=paid))
+check("summary: half paid halves the projection", "≈ US$6.17** after credits"
+      in report.summary(week, week, 12.34, now, account={"usage": 10, "net": 5}))
+
 s = report.summary(week, week, 12.34, now)
 check("summary: a table with both classes and the projection", "| light | heavy |" in s
       and "4 vCPU" not in s
