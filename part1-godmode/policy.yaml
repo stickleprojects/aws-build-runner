@@ -5,7 +5,7 @@
 # plain-English summary (POLICY.md). Don't edit either output by hand.
 #
 # Changing it (see README.md, "Change process"):
-#   1. Claude proposes the change and adds it here with  approved: pending
+#   1. Claude proposes the change and adds it here with  approved: "review on PR #157"
 #   2. python3 -I build-policies.py --draft   and   ./verify.py --local   (draft POLICY.md + tests)
 #   3. Kieron reads the POLICY.md diff; approves by setting  approved: YYYY-MM-DD Kieron
 #   4. godmode: ./apply.sh EMAIL   (refuses while anything is pending)
@@ -174,7 +174,7 @@ iam:
   roles_may_also:
     - actions: ["budgets:ViewBudget"]
       why: "The daily usage report's role reads the two guardrail budgets, for the spend after credits (2026-12-08)"
-      approved: pending
+      approved: "review on PR #157"
 
 # Every resource Claude creates belongs to a resource group: the tag below, with an approved value.
 # AWS has no Azure-style containers, so a "resource group" is this tag plus an AWS Resource Group
@@ -358,4 +358,4 @@ changes:
     approved: "review on PR #115"
   - date: 2026-12-08
     what: "Roles may read budgets: the boundary on roles Claude creates also allows budgets:ViewBudget (read-only), so the daily usage report's role (build-runner-usage, which may read only the two guardrail budgets) can show the spend after credits. A role gets it only if its own policy grants it; no role can change a budget or call Cost Explorer. Free"
-    approved: pending
+    approved: "review on PR #157"
