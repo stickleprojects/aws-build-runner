@@ -169,6 +169,12 @@ iam:
   boundary: guardrails/claude-boundary
   pass_roles_to: [ec2.amazonaws.com, lambda.amazonaws.com, scheduler.amazonaws.com, events.amazonaws.com, cloudformation.amazonaws.com]
   service_linked_roles: [spot.amazonaws.com]
+  # Global reads the boundary also lets a role have (its own policy must still grant them, so a role gets
+  # them only where Claude writes them in). Read-only and free.
+  roles_may_also:
+    - actions: ["budgets:ViewBudget"]
+      why: "The daily usage report's role reads the two guardrail budgets, for the spend after credits (2026-12-08)"
+      approved: pending
 
 # Every resource Claude creates belongs to a resource group: the tag below, with an approved value.
 # AWS has no Azure-style containers, so a "resource group" is this tag plus an AWS Resource Group
@@ -350,3 +356,6 @@ changes:
   - date: 2026-11-29
     what: "Protect the guardrail stacks (#17, #115): Claude and its roles may read the CloudFormation stacks named guardrail-* (guardrail-godmode, guardrail-stops, guardrail-claude) but never create, update, delete, cancel, roll back, set a policy on, signal or tag them. Those stacks make the guardrails and Claude's own access, so only Kieron changes them, from CloudShell or an approved workflow. Its other stacks stay as they are. On the user, the protected-resource denies move to claude-assistant-iam (the main policy is near IAM's size limit); the boundary keeps them. Free"
     approved: "review on PR #115"
+  - date: 2026-12-08
+    what: "Roles may read budgets: the boundary on roles Claude creates also allows budgets:ViewBudget (read-only), so the daily usage report's role (build-runner-usage, which may read only the two guardrail budgets) can show the spend after credits. A role gets it only if its own policy grants it; no role can change a budget or call Cost Explorer. Free"
+    approved: pending

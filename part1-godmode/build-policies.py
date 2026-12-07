@@ -50,6 +50,8 @@ def pending_items(p: dict) -> list:
             continue
         if not is_approved(p[key].get("approved")):
             items.append(label)
+    items += [f"roles may also: {', '.join(r['actions'])}" for r in p.get("iam", {}).get("roles_may_also", [])
+              if not is_approved(r.get("approved"))]
     items += [f"change {c['date']}: {c['what']}" for c in p.get("changes", []) if not is_approved(c.get("approved"))]
     return items
 
@@ -119,7 +121,7 @@ def statements(p: dict) -> dict:
     allow_identity_only = {
         "Sid": "Identity",
         "Effect": "Allow",
-        "Action": sorted({a for g in identity for a in g["actions"]}),
+        "Action": sorted({a for g in identity + p["iam"].get("roles_may_also", []) for a in g["actions"]}),
         "Resource": "*",
     }
     see = [
@@ -326,6 +328,9 @@ def summary(p: dict, pending: list, sizes: dict) -> str:
     w(f"- Every role **must carry the boundary `{boundary}`**, or creating or editing it fails. The boundary")
     w(f"  allows only the approved services in {name}, with the same limits and blocked actions. Roles get")
     w("  **no IAM rights** apart from passing other roles under `/claude/`. So a role can never do more than Claude.")
+    for r in p["iam"].get("roles_may_also", []):
+        w(f"- The boundary also lets a role have {', '.join(f'`{a}`' for a in r['actions'])}, if its own policy grants it "
+          f"(read-only): {r['why']}.")
     w(f"- Passes its roles only to: {', '.join(p['iam']['pass_roles_to'])}.")
     w(f"- Assumes its own `{path}` roles, to test them.")
     w(f"- Service-linked roles only for: {', '.join(p['iam']['service_linked_roles'])}.")

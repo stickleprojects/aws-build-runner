@@ -63,6 +63,7 @@ Resources:
         - Sid: Identity
           Effect: Allow
           Action:
+          - budgets:ViewBudget
           - sts:GetCallerIdentity
           Resource: '*'
         - Sid: PassOwnRolesToApprovedServices

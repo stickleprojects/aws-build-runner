@@ -2,6 +2,10 @@
 
 Generated from [policy.yaml](policy.yaml) by `build-policies.py`. Don't edit this file.
 
+> **DRAFT, not approved yet.** Pending:
+> - roles may also: budgets:ViewBudget
+> - change 2026-12-08: Roles may read budgets: the boundary on roles Claude creates also allows budgets:ViewBudget (read-only), so the daily usage report's role (build-runner-usage, which may read only the two guardrail budgets) can show the spend after credits. A role gets it only if its own policy grants it; no role can change a budget or call Cost Explorer. Free
+
 Claude's IAM user (`AWS_CLAUDE_USER`) in the account `AWS_ACCOUNT_ID` · home region Sydney (`ap-southeast-2`). The account id and user name aren't in the repo: see [config.py](config.py).
 
 ## In short
@@ -82,6 +86,7 @@ Read-only IAM (IAM has no regions; AWS evaluates every IAM request as us-east-1)
 - Every role **must carry the boundary `guardrails/claude-boundary`**, or creating or editing it fails. The boundary
   allows only the approved services in Sydney, with the same limits and blocked actions. Roles get
   **no IAM rights** apart from passing other roles under `/claude/`. So a role can never do more than Claude.
+- The boundary also lets a role have `budgets:ViewBudget`, if its own policy grants it (read-only): The daily usage report's role reads the two guardrail budgets, for the spend after credits (2026-12-08).
 - Passes its roles only to: ec2.amazonaws.com, lambda.amazonaws.com, scheduler.amazonaws.com, events.amazonaws.com, cloudformation.amazonaws.com.
 - Assumes its own `/claude/` roles, to test them.
 - Service-linked roles only for: spot.amazonaws.com.
@@ -145,9 +150,10 @@ Each group also has an AWS Resource Group of the same name (a saved tag search) 
 | 2026-11-27 | Close the guardrails role's escalation paths: a permissions boundary, guardrails/guardrail-roles-boundary, caps the two helper roles at what the kill switch and budget action do. The guardrails workflow may create them or change their inline policies only while that boundary is on them, and may never remove it, change their trust, or create or edit any managed policy (budget-stop included). Those are set only from CloudShell (bootstrap-github-apply.sh). The drift check also checks the boundary and the helper roles. Free | 2026-11-27 Kieron |
 | 2026-11-28 | Run audit (#42): the read-only check role, godmode/aws-build-runner-guardrails-check, may look up CloudTrail events (cloudtrail:LookupEvents) in Sydney and us-east-1 only; us-east-1 because IAM, STS, Budgets and Cost Explorer record their events there. After every apply and guardrails run, guardrails-check lists what that run's AWS session changed, and opens an issue for Kieron if AWS refused any of its calls. It reads the account's 90-day event history, which covers every session, but prints only the audited run's, with the account id and Claude's user name redacted. It creates no trail and changes nothing. Free (management-event lookups cost nothing) | review on PR #96 |
 | 2026-11-29 | Protect the guardrail stacks (#17, #115): Claude and its roles may read the CloudFormation stacks named guardrail-* (guardrail-godmode, guardrail-stops, guardrail-claude) but never create, update, delete, cancel, roll back, set a policy on, signal or tag them. Those stacks make the guardrails and Claude's own access, so only Kieron changes them, from CloudShell or an approved workflow. Its other stacks stay as they are. On the user, the protected-resource denies move to claude-assistant-iam (the main policy is near IAM's size limit); the boundary keeps them. Free | review on PR #115 |
+| 2026-12-08 | Roles may read budgets: the boundary on roles Claude creates also allows budgets:ViewBudget (read-only), so the daily usage report's role (build-runner-usage, which may read only the two guardrail budgets) can show the spend after credits. A role gets it only if its own policy grants it; no role can change a budget or call Cost Explorer. Free | pending |
 
 ## Policy sizes
 
 - `claude-assistant-policy.json`: 5680 of 6144 characters
 - `claude-assistant-iam.json`: 2637 of 6144 characters
-- `claude-boundary.json`: 5869 of 6144 characters
+- `claude-boundary.json`: 5890 of 6144 characters
