@@ -307,7 +307,17 @@ def evaluate(d: dict, now: dt.datetime, lim: dict) -> tuple[str, list[str], list
 
     state = "ALERT" if alerts else "WARN" if warns else "OK"
     fc_text = f", forecast US${forecast:.2f}" if forecast is not None else ""
-    usage_text = f", usage before credits US${usage:.2f}" if usage is not None else ""
+    usage_text = ""
+    if usage is not None:
+        # After credits (Kieron, 2026-12-08): the share credits paid so far, and the month's pace before and after them.
+        paid = min(1.0, max(0.0, 1 - spend / usage)) if usage > 0 else None
+        usage_text = f", usage before credits US${usage:.2f}"
+        if paid is not None:
+            usage_text += f" (credits paid {paid:.0%})"
+            if elapsed > 0.1:
+                pace = usage / elapsed
+                usage_text += (f"; month on pace for ≈US${pace:.2f} usage, ≈US${pace * (1 - paid):.2f} after credits "
+                               "while they last")
     summary = (f"AWS {state}: US${spend:.2f} spent this month{fc_text} (stop US${limit:g}, ceiling US${lim['ceiling']:g})"
                f"{usage_text}; {len(d['instances'])} instance(s) running")
     return summary, alerts, warns
@@ -328,6 +338,15 @@ def footer(stamp: str) -> str:
 
 
 def main(argv) -> int:
+    # Only the plain run sends. 2026-12-08: `daily_check.py --help` ran the full check and sent Kieron an extra
+    # Telegram, so help prints and anything unknown stops before any check or message.
+    if any(a in ("-h", "--help") for a in argv):
+        print(__doc__)
+        return 0
+    unknown = [a for a in argv if a not in ("--print", "--telegram-chats")]
+    if unknown:
+        print(f"daily_check.py: unknown option {' '.join(unknown)} (sent nothing)\n{__doc__}", file=sys.stderr)
+        return 2
     if "--telegram-chats" in argv:
         token = config().get("AWS_CHECK_TELEGRAM_BOT_TOKEN", "")
         for u in telegram("getUpdates", token).get("result", []) if token else []:

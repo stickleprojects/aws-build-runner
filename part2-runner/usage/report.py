@@ -90,22 +90,55 @@ def projection(month: dict, week: dict, now: dt.datetime) -> float:
     return month["usd"] + week["usd"] / 7 * (days - elapsed)
 
 
-def alerts(month: dict, week: dict, projected: float) -> list[dict]:
+BUDGET = "guardrail-monthly"              # the stop's budget: after credits (what the bill will say)
+USAGE_BUDGET = "guardrail-monthly-usage"  # usage before credits
+
+
+def credit_cover(account: dict | None) -> float | None:
+    """The share of this month's usage the credits paid, from the two budgets ({"usage", "net"}, whole account).
+    None when unknown: Budgets unreadable, or no usage yet."""
+    if not account or not account.get("usage"):
+        return None
+    return min(1.0, max(0.0, 1 - account["net"] / account["usage"]))
+
+
+def after_credits(usd: float, cover: float | None) -> float | None:
+    """A runner figure after credits, assuming they keep paying the same share (they stop when the balance runs out)."""
+    return None if cover is None else usd * (1 - cover)
+
+
+def credits_text(account: dict | None, projected: float) -> str:
+    """One sentence for Kieron: the whole account's actual spend after credits, and runners' projection after them."""
+    if account is None:
+        return "**After credits:** unknown (couldn't read AWS Budgets)."
+    cover = credit_cover(account)
+    head = (f"**After credits:** the whole account has spent **US${account['net']:.2f}** this month "
+            f"(usage US${account['usage']:.2f}")
+    if cover is None:
+        return head + ")."
+    return (head + f", credits paid {cover:.0%}). Runners projected **≈ US${after_credits(projected, cover):.2f}** "
+                   "after credits, while the credits last (the stop counts usage before credits).")
+
+
+def alerts(month: dict, week: dict, projected: float, account: dict | None = None) -> list[dict]:
     share = heavy_share(week)
+    net = after_credits(projected, credit_cover(account))
+    tail = f" (US${net:.0f} after credits)" if net is not None else ""
+    credits = " " + credits_text(account, projected)
     out = []
     if projected > ALERT_USD and share > ALERT_HEAVY_SHARE:
         out.append({"key": "heavy",
                     "title": f"Kieron: spellbound3d is shredding your budget: heavy is {share:.0%} of runner hours, "
-                             f"projected US${projected:.0f} this month",
+                             f"projected US${projected:.0f} this month{tail}",
                     "body": f"Over the last 7 days **{share:.0%} of runner hours were on `heavy`** (4 vCPU) runners, and "
                             f"runners are projected at **≈ US${projected:.2f}** this month (warning line US${ALERT_USD:.0f}). "
                             "spellbound3d chooses the class per job (`SDLC_RUNNER_HEAVY`): worth asking it which jobs "
-                            "really need heavy."})
+                            "really need heavy." + credits})
     if projected > BUDGET_USD:
         out.append({"key": "budget",
-                    "title": f"Runners are on track to hit the US${BUDGET_USD:.0f} stop: projected US${projected:.0f} this month",
+                    "title": f"Runners are on track to hit the US${BUDGET_USD:.0f} stop: projected US${projected:.0f} this month{tail}",
                     "body": f"Runners alone are projected at **≈ US${projected:.2f}** this month. At US${BUDGET_USD:.0f} for the "
-                            "whole account, the automatic stop terminates every instance and blocks new ones."})
+                            "whole account, the automatic stop terminates every instance and blocks new ones." + credits})
     return out
 
 
@@ -166,7 +199,7 @@ def fit_table(jobs: list[dict], queues: list[dict]) -> list[str]:
 
 
 def summary(month: dict, week: dict, projected: float, now: dt.datetime,
-            jobs: list[dict] | None = None, queues: list[dict] | None = None) -> str:
+            jobs: list[dict] | None = None, queues: list[dict] | None = None, account: dict | None = None) -> str:
     def row(name, t):
         cells = [f"{t['by_class'].get(c, {}).get('hours', 0):.1f} h, US${t['by_class'].get(c, {}).get('usd', 0):.2f}"
                  for c in ("light", "heavy")]
@@ -181,6 +214,8 @@ def summary(month: dict, week: dict, projected: float, now: dt.datetime,
         "",
         f"**Projected for {now:%B}: ≈ US${projected:.2f}** for runners (warning when over US${ALERT_USD:.0f} with heavy "
         f"over {ALERT_HEAVY_SHARE:.0%} of hours; the whole-account stop is at US${BUDGET_USD:.0f}).",
+        "",
+        credits_text(account, projected),
         "",
         "Instance-minutes sampled every 5 minutes × today's Sydney spot price (on-demand when spot was short), "
         "plus IPv4 and disk. Runners only: AMIs, logs and the rest are ≈ US$3/month more.",
@@ -268,6 +303,20 @@ def spot_prices(types) -> dict:
     return {t: sum(v) / len(v) for t, v in by_type.items()}
 
 
+def account_spend() -> dict | None:
+    """This month's whole-account spend from the two budgets (free reads): {"usage": before credits, "net": after}.
+    None if Budgets can't be read: the report still runs, and says so."""
+    try:
+        acct = aws("sts", "get-caller-identity")["Account"]
+        def spend(name):
+            b = aws("budgets", "describe-budget", "--account-id", acct, "--budget-name", name)["Budget"]
+            return float(b.get("CalculatedSpend", {}).get("ActualSpend", {}).get("Amount", 0))
+        return {"usage": spend(USAGE_BUDGET), "net": spend(BUDGET)}
+    except (subprocess.CalledProcessError, KeyError, ValueError) as e:
+        print(f"::warning::couldn't read AWS Budgets ({type(e).__name__}): after-credits figures left out", file=sys.stderr)
+        return None
+
+
 def main() -> int:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     out.mkdir(parents=True, exist_ok=True)
@@ -278,8 +327,9 @@ def main() -> int:
     month, week = totals(cost(month_rows, prices)), totals(cost(week_rows, prices))
     projected = projection(month, week, now)
     jobs, queues = job_rows(now - dt.timedelta(days=7), now), queue_rows(now - dt.timedelta(days=7), now)
-    (out / "summary.md").write_text(summary(month, week, projected, now, jobs, queues) + "\n")
-    (out / "alerts.json").write_text(json.dumps(alerts(month, week, projected), indent=2) + "\n")
+    account = account_spend()
+    (out / "summary.md").write_text(summary(month, week, projected, now, jobs, queues, account) + "\n")
+    (out / "alerts.json").write_text(json.dumps(alerts(month, week, projected, account), indent=2) + "\n")
     print((out / "summary.md").read_text())
     return 0
 

@@ -2257,6 +2257,34 @@ def launcher_waits_when_a_busy_runner_took_a_queued_job():
     return []
 
 
+@rule("2026-12-08: Claude ran `daily_check.py --help` to see its options; it ignored the flag, ran the whole check "
+      "and sent Kieron a second Telegram a minute before the 09:00 one.")
+def daily_check_sends_nothing_for_help_or_unknown_options():
+    import contextlib
+    import importlib.util
+    import io
+    spec = importlib.util.spec_from_file_location("daily_check_rule", P2 / "laptop" / "daily_check.py")
+    dc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dc)
+    sent, checked = [], []
+    dc.send_telegram = lambda text: sent.append(text)
+    dc.notify = lambda *a, **k: sent.append("desktop")
+    dc.gather = lambda: checked.append(1) or (_ for _ in ()).throw(RuntimeError("no AWS in a test"))
+    dc.LOG = Path(os.devnull)
+    problems = []
+    for argv in (["--help"], ["-h"], ["--dry-run"], ["--print", "--bogus"]):
+        sent.clear(), checked.clear()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                dc.main(argv)
+            except Exception as e:
+                problems.append(f"daily_check.py {' '.join(argv)} raised {type(e).__name__}")
+                continue
+        if sent or checked:
+            problems.append(f"daily_check.py {' '.join(argv)} ran the check and sent {len(sent)} message(s) (want none)")
+    return problems
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}
