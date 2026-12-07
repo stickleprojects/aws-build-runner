@@ -39,8 +39,14 @@ check("kill switch: don't resubmit", v(fail, launch, None, {}, [{"msg": "x", "_t
                                        None, 0), "DON'T RESUBMIT", "kill switch")
 check("cancelled, nothing on the machine", v({"conclusion": "cancelled"}, launch, None, {}, [], None, 0),
       "DON'T RESUBMIT", "cancelled")
-check("memory at the top: look for OOM", v(fail, launch, None, {}, [], {"memory_mb": 3812, "box_mem_peak_mb": 3700},
-                                           0), "DON'T RESUBMIT", "out-of-memory")
+check("programs' memory at the top: look for OOM", v(fail, launch, None, {}, [], {"memory_mb": 3812,
+      "box_mem_peak_mb": 3700, "box_anon_peak_mb": 3500, "mem_stall_pct": 0.0}, 0), "DON'T RESUBMIT", "out-of-memory")
+check("stalled on memory: look for OOM", v(fail, launch, None, {}, [], {"memory_mb": 3812, "box_mem_peak_mb": 3700,
+      "box_anon_peak_mb": 1500, "mem_stall_pct": 12.0}, 0), "DON'T RESUBMIT", "stalled on memory 12.0%")
+# 2026-12-07, run 47757378852 on the web pool: a full box was page cache (2.6 GB used, 0% stall), not memory trouble.
+check("a box full of page cache isn't a memory problem", v(fail, launch, None, {}, [], {"memory_mb": 7775,
+      "box_mem_peak_mb": 7436, "box_anon_peak_mb": 2569.0, "mem_stall_pct": 0.0}, 0), "DON'T RESUBMIT",
+      "in the job itself")
 check("a normal failure is the job's own", v(fail, launch, None, {"state": "terminated",
       "reason": "Client.InstanceInitiatedShutdown"}, [], {"memory_mb": 3812, "box_mem_peak_mb": 2000}, 0),
       "DON'T RESUBMIT", "in the job itself")

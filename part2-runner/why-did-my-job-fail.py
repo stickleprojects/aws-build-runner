@@ -35,7 +35,10 @@ LAUNCHER = "/aws/lambda/build-runner-launcher"    # launched, reaping, curfew
 JOBS = "/build/runner/jobs"                       # one record per job, by instance (ami/files/job-usage.py)
 KILL_SWITCH = "/aws/lambda/guardrail-kill-switch"
 ESCALATE_AT = 4         # reclaims of one job across its attempts (Kieron, 2026-11-19)
-MEMORY_TIGHT = 0.95     # box memory peak over 95% of the machine: an out-of-memory kill is possible
+# Memory trouble is pressure, not the box's peak: page cache fills any machine to ~95% (7 Dec 2026, the web pool's
+# 7436 of 7775 MB was 2.6 GB of real use with 0% stall). Programs' own memory near the top, or time stalled on it.
+MEMORY_ANON_TIGHT = 0.85  # anonymous (program) memory peak over 85% of the machine
+MEMORY_STALL_PCT = 5.0    # tasks stalled on memory over 5% of the job's time (PSI)
 SYDNEY = dt.timezone(dt.timedelta(hours=11))      # AEDT; only for display
 
 
@@ -156,10 +159,12 @@ def verdict(job: dict, launch: dict | None, evicted_at: float | None, ec2: dict,
     if conclusion == "cancelled":
         return "DON'T RESUBMIT", ("the job was cancelled, and nothing on the machine stopped it: by hand, by a "
                                   "newer push (concurrency), or a timeout-minutes in the workflow")
-    if record and record.get("memory_mb") and record.get("box_mem_peak_mb", 0) >= MEMORY_TIGHT * record["memory_mb"]:
-        return "DON'T RESUBMIT", (f"no infrastructure event, but memory peaked at {record['box_mem_peak_mb']} of "
-                                  f"{record['memory_mb']} MB: look for an out-of-memory kill in the job log; "
-                                  "ask aws-build-machine to size the pool up if so")
+    anon, stall, total = ((record or {}).get(k) or 0 for k in ("box_anon_peak_mb", "mem_stall_pct", "memory_mb"))
+    if total and (anon >= MEMORY_ANON_TIGHT * total or stall >= MEMORY_STALL_PCT):
+        return "DON'T RESUBMIT", (f"no infrastructure event, but the machine was short of memory: programs used "
+                                  f"{anon:.0f} of {total} MB and were stalled on memory {stall}% of the time. Look "
+                                  "for an out-of-memory kill in the job log; ask aws-build-machine to size the pool "
+                                  "up if so")
     if not launch:
         return "DON'T RESUBMIT", ("no launch of its runner in the logs, and no infrastructure event: "
                                   "read the job's log")
@@ -216,7 +221,8 @@ def diagnose(run_id: str, days: float) -> dict:
                      "conclusion": e.get("conclusion"), "finished": local(e["_ts"]), "run_s": e.get("run_s"),
                      "queue_s": e.get("queue_s"), "pool": e.get("label"), "runner": runner_name,
                      "instance": instance, "type": (launch or {}).get("type"), "spot": (launch or {}).get("spot"),
-                     "ec2": ec2 or "gone from EC2", "memory_peak_mb": (record or {}).get("box_mem_peak_mb"),
+                     "ec2": ec2 or "gone from EC2", "memory_used_mb": (record or {}).get("box_anon_peak_mb"),
+                     "memory_stall_pct": (record or {}).get("mem_stall_pct"),
                      "memory_mb": (record or {}).get("memory_mb"), "verdict": v, "why": why})
     return {"run_id": run_id, "found": True, "jobs": jobs}
 

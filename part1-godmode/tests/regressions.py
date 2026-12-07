@@ -2320,6 +2320,20 @@ def apply_waits_for_main_policy_ci():
     return problems
 
 
+@rule("2026-12-07: why-did-my-job-fail.py told spellbound3d that web run 47757378852 might be out of memory, from a "
+      "box peak of 7436 of 7775 MB. That was page cache: programs used 2.6 GB with 0% memory stall. A peak is not need.")
+def job_diagnosis_judges_memory_by_pressure_not_peak():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("why_rule", P2 / "why-did-my-job-fail.py")
+    why = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(why)
+    record = {"memory_mb": 7775, "box_mem_peak_mb": 7436, "box_anon_peak_mb": 2569.0, "mem_stall_pct": 0.0}
+    v, reason = why.verdict({"conclusion": "failure"}, {"instance": "i-00dbf10082a33d222"}, None, {}, [], record, 0)
+    if "memory" in reason.lower():
+        return [f"a box full of page cache (2.6 GB used, 0% stall) was blamed on memory: {reason}"]
+    return []
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}
