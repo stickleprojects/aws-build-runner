@@ -37,11 +37,20 @@ jobs:
     permissions:
       contents: read
       deployments: read
+      actions: read   # wait-for-policy-ci.sh reads the policy CI runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Before the approval wait: apply.sh refuses a commit without a successful 'policy' run, so wait for main's
+      # CI here (2026-12-08: apply started a minute after a merge was refused while CI still ran).
+      - name: Wait for main's policy CI
+        if: inputs.action == 'apply'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: part1-godmode/wait-for-policy-ci.sh "$(git rev-parse HEAD)" 900
       - name: Summary of the release
         env:
           GH_TOKEN: ${{ github.token }}
