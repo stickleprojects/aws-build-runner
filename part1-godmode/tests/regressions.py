@@ -2285,6 +2285,41 @@ def daily_check_sends_nothing_for_help_or_unknown_options():
     return problems
 
 
+@rule("2026-12-08: Kieron started apply a minute after #157 merged; apply.sh refused it because main's 'policy' CI "
+      "was still running, and he had to start it again. The apply workflow now waits for that CI before its approval.")
+def apply_waits_for_main_policy_ci():
+    import tempfile
+    problems = []
+    wf = (ROOT / ".github" / "workflows" / "apply.yml").read_text()
+    describe = wf[wf.find("\n  describe:"):wf.find("\n  preview:")]
+    if "wait-for-policy-ci.sh" not in describe:
+        problems.append("apply.yml: the describe job (before the approval wait) doesn't run wait-for-policy-ci.sh")
+    elif "actions: read" not in describe:
+        problems.append("apply.yml: the describe job needs actions: read to see the policy CI runs")
+    script = P1 / "wait-for-policy-ci.sh"
+    if not script.exists():
+        return problems + ["part1-godmode/wait-for-policy-ci.sh is missing"]
+    with tempfile.TemporaryDirectory() as d:
+        fake = Path(d) / "gh"
+        # Each call prints the next line of RUNS (the jq-joined "status conclusion" list), then repeats the last.
+        fake.write_text('#!/usr/bin/env bash\nn=$(cat "$STATE" 2>/dev/null || echo 0); echo $((n+1)) > "$STATE"\n'
+                        'mapfile -t lines <<<"$RUNS"; i=$(( n < ${#lines[@]} ? n : ${#lines[@]} - 1 ))\n'
+                        'echo "${lines[$i]}"\n')
+        fake.chmod(0o755)
+        for name, runs, want in (("CI running, then passed", "in_progress \ncompleted success", 0),
+                                 ("CI failed", "completed failure", 1),
+                                 ("no CI run at all", "", 1),
+                                 ("still running past the limit", "in_progress ", 1)):
+            state = Path(d) / f"state-{want}-{len(runs)}"
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "RUNS": runs, "STATE": str(state),
+                   "POLL_SECONDS": "0"}
+            r = subprocess.run([str(script), "abc123", "0" if "limit" in name else "60"], env=env,
+                               capture_output=True, text=True, timeout=30)
+            if r.returncode != want:
+                problems.append(f"wait-for-policy-ci.sh, {name}: exit {r.returncode}, want {want} ({r.stdout.strip()[-120:]})")
+    return problems
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}
