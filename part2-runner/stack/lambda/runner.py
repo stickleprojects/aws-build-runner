@@ -220,6 +220,17 @@ def unclaimed(instances: list[dict], runners: list[dict], now: float) -> list[di
 
 
 REGISTRATION_LAG = 60  # GitHub's runner list may not show a just-made registration for this long
+# A runner that has just taken a job is busy while the runs API still lists that job as queued, for a few
+# seconds. Before launching for such a pool, wait this long and read GitHub again (#153, 2026-12-07).
+TAKEN_JOB_LAG = 20
+sleep = time.sleep  # tests replace it
+
+
+def busy_with_unlisted_job(instances: list[dict], runners: list[dict], started_by: set[str]) -> list[dict]:
+    """Our instances whose runner GitHub lists as busy, though no started job the runs API lists names it:
+    it has taken a job that the API still shows as queued (or is finishing one in a run that just completed)."""
+    busy = {r["name"] for r in runners if r.get("busy")}
+    return [i for i in instances if i["name"] in busy and i["name"] not in started_by]
 
 
 def with_recent_launches(instances: list[dict], recent: list[dict], now: float,
@@ -385,9 +396,9 @@ def webhook_pools(now: float, ssm=None) -> None:
         use_pools(good)
 
 
-def queued_jobs(gh: GitHub) -> list[dict]:
+def queued_jobs(gh: GitHub, started: dict | None = None) -> list[dict]:
     """Queued jobs for our label, in any run that isn't finished (a run can be in progress with a
-    later job still queued)."""
+    later job still queued). Fills `started`, if given, with {job id: runner name} for our label's other jobs."""
     jobs = {}
     for status in ("queued", "in_progress", "pending", "waiting", "requested"):
         for run in gh.paged(f"/repos/{REPO}/actions/runs?status={status}", "workflow_runs"):
@@ -395,6 +406,8 @@ def queued_jobs(gh: GitHub) -> list[dict]:
                 pool = pool_for(job.get("labels"))
                 if job.get("status") == "queued" and pool:
                     jobs[job["id"]] = {**job, "pool": pool}
+                elif pool and started is not None:
+                    started[job["id"]] = job.get("runner_name") or ""
     return list(jobs.values())
 
 
@@ -612,15 +625,23 @@ def launcher(event, context):
             gh = GitHub(token)
             now = time.time()
             use_pools(load_pools(gh, now))
-            queued = queued_jobs(gh)
-            if (source == "webhook" and event.get("job_id") and event.get("pool") in POOLS
-                    and event["job_id"] not in {j["id"] for j in queued}):
-                # The runs API can lag the webhook by a moment; the signed event says it's queued.
-                queued.append({"id": event["job_id"], "pool": event["pool"]})
-            runners = [r for r in gh.paged(f"/repos/{REPO}/actions/runners", "runners")
-                       if r["name"].startswith(NAME_PREFIX)]
             recent = read_launches()
-            instances = with_recent_launches(live_instances(), recent, now, {r["name"] for r in runners})
+
+            def read_github(now: float):
+                started = {}
+                queued = queued_jobs(gh, started)
+                if (source == "webhook" and event.get("job_id") and event.get("pool") in POOLS
+                        and event["job_id"] not in {j["id"] for j in queued} and event["job_id"] not in started):
+                    # The runs API can lag the webhook by a moment; the signed event says it's queued.
+                    # Not when the API already lists it as started: a runner took it (#153).
+                    queued.append({"id": event["job_id"], "pool": event["pool"]})
+                runners = [r for r in gh.paged(f"/repos/{REPO}/actions/runners", "runners")
+                           if r["name"].startswith(NAME_PREFIX)]
+                instances = with_recent_launches(live_instances(), recent, now, {r["name"] for r in runners})
+                return queued, runners, instances, set(started.values())
+
+            queued, runners, instances, started_by = read_github(now)
+            reaped = set()
 
             if source == "schedule":
                 # Usage, for the daily report (part2-runner/usage/): one sample per live runner per 5-minute run.
@@ -640,8 +661,8 @@ def launcher(event, context):
                 for r in plan["stale_runners"]:
                     log("removing a runner registration with no instance", runner=r["name"])
                     remove_runner(gh, r["id"])
-                gone = {i["id"] for i in plan["terminate"] + idle}
-                instances = [i for i in instances if i["id"] not in gone]
+                reaped = {i["id"] for i in plan["terminate"] + idle}
+                instances = [i for i in instances if i["id"] not in reaped]
 
             if source == "curfew-status":
                 return {"curfew": curfew.state(now, curfew_override(), CURFEW), "live": len(instances)}
@@ -665,6 +686,17 @@ def launcher(event, context):
             except Exception as e:  # a warning must never stop runners launching
                 log("curfew warning failed", error=type(e).__name__)
             plan = launches_needed(queued, instances, runners, now, cap=MAX_RUNNERS)
+            taking = [i for i in busy_with_unlisted_job(instances, runners, started_by) if i["pool"] in plan]
+            if taking:
+                # #153: a busy runner no started job names has probably just taken one of these "queued" jobs.
+                # Read again after the API's lag; a job still queued then gets its launch, 20 s late at most.
+                log("waiting: a busy runner may have taken a job still listed as queued",
+                    runners=[i["name"] for i in taking], wait_s=TAKEN_JOB_LAG)
+                sleep(TAKEN_JOB_LAG)
+                now = time.time()
+                queued, runners, instances, started_by = read_github(now)
+                instances = [i for i in instances if i["id"] not in reaped]  # EC2 may still list them
+                plan = launches_needed(queued, instances, runners, now, cap=MAX_RUNNERS)
             covered = {i["job_id"] for i in instances}
             log("reconcile", source=source, queued=len(queued), live=len(instances),
                 unclaimed=len(unclaimed(instances, runners, now)), launching=plan, cap=MAX_RUNNERS)
