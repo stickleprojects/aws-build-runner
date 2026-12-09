@@ -7,7 +7,7 @@ ${ClaudeUser}. So the rules that check those files (pipeline_roles_cannot_escala
 apply_role_trust_uses_immutable_subject_and_main_only and the others) check this stack too, and the rule
 godmode_stack_is_the_bootstrap_files keeps the two the same.
 
-It makes what bootstrap-github-apply.sh makes today:
+It makes what bootstrap-github-apply.sh made before it (retired in #109):
   - the GitHub OIDC provider (token.actions.githubusercontent.com)
   - the roles godmode/aws-build-runner-apply, -guardrails-check and -guardrails, each with its trust (main, plus
     its GitHub environment) and its inline policy

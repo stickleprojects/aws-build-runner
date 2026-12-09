@@ -283,7 +283,7 @@ def evaluate(d: dict, now: dt.datetime, lim: dict) -> tuple[str, list[str], list
         if c is None:
             warns.append(f"Lambda {f} has no concurrency cap: a fault could run hundreds at once (deploy the stack)")
     if not any(a.get("AlarmName") == "guardrail-fast-lambda-concurrency" for a in d["alarms"]):
-        warns.append("alarm guardrail-fast-lambda-concurrency is missing: rerun bootstrap-budget-stop.sh")
+        warns.append("alarm guardrail-fast-lambda-concurrency is missing: run the guardrails workflow (guardrail-stops)")
     ps = d.get("pools_status") or {}
     if ps.get("state") == "refused":
         alerts.append(f"the launcher refused spellbound3d's pools.json, so the last good copy is in force: {ps.get('reason', '')[:300]}")

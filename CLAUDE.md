@@ -41,12 +41,13 @@ You are an AWS architect and operations expert: advise on cost and operations so
   run executes since the last approved run (`release_preview.py`).
   - **apply**: Claude's policies, the budgets and account settings (`godmode/aws-build-runner-apply`).
     Rollback is the same workflow with action `rollback`. `apply.sh` in CloudShell is the fallback.
-  - **guardrails**: `bootstrap-budget-stop.sh`, i.e. the budget stop, kill switch, fast-stop alarms and anomaly alert
-    (`godmode/aws-build-runner-guardrails`, which can't widen any permission).
+  - **guardrails**: a change set on the stack `guardrail-stops`, i.e. the budget stop, kill switch, fast-stop alarms and
+    anomaly alert (`godmode/aws-build-runner-guardrails`, which can't widen any permission).
   - **guardrails-check** runs after both, and daily at 07:30 Sydney (read-only). It opens or closes one
     "Guardrails drift" issue, naming each fix.
-- **CloudShell (godmode)** is only for what could widen permissions: `bootstrap-github-apply.sh` (the godmode
-  roles, `guardrails/budget-stop`, the helper roles' boundary and trust; the drift check says when), the org stop
+- **CloudShell (godmode)** is only for what could widen permissions: `setup-build-runner-admin.sh` (the stack
+  `guardrail-godmode`: the godmode roles, `guardrails/budget-stop`, the helper roles' boundary and trust; the drift
+  check says when), the org stop
   (`bootstrap-org-budget-stop.sh`, management account), the one-time bootstrap, or a one-off account action
   Kieron asked for. Give Kieron the full command, with the `export` of `AWS_ACCOUNT_ID`, `AWS_CLAUDE_USER` and
   `AWS_ALERT_EMAIL`, in chat only, never in the repo or a PR. "Merge PR N" always comes before a CloudShell step

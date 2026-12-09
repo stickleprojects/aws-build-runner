@@ -247,7 +247,7 @@ cost_boundary:
   max_kept_amis: 3              # runner images kept, with their snapshots
   max_root_volume_gib: 30       # gp3, deleted with the instance
   max_egress_kbps: 6250         # what one job may send out, KiB/s (≈50 Mbps; now 2500, ≈20 Mbps)
-  cost_explorer_only_in: [part1-godmode/bootstrap-budget-stop.sh, part1-godmode/teardown-identity-account.sh]   # US$0.01 a call: manual admin runs only, nothing scheduled
+  cost_explorer_only_in: [part1-godmode/teardown-identity-account.sh]   # US$0.01 a call: manual admin runs only, nothing scheduled
 
 # Applied by apply.sh (godmode), outside the policy. Claude can't change them.
 account_settings:
@@ -258,14 +258,13 @@ account_settings:
   budget_usd: 29
   # The budget counts everything in the account (every service: instances, logs, snapshots, data transfer…),
   # as what would be BILLED: credits reduce it (AWS applies them on the invoice, so covered usage is never
-  # charged), refunds don't (they come back later, if at all), tax counts. Set by apply.sh and
-  # bootstrap-budget-stop.sh.
+  # charged), refunds don't (they come back later, if at all), tax counts. Set by the stack guardrail-stops.
   budget_counts_billed: true
   # A second budget, guardrail-monthly-usage, counts USAGE before credits, at the same amount: email alerts only
   # (80 % and 100 % actual, 100 % forecast), no stop. While credits cover the bill, guardrail-monthly reads
-  # US$0 and can't fire, so this is the only budget that sees spending then (Kieron, 2026-11-26). Set by apply.sh.
+  # US$0 and can't fire, so this is the only budget that sees spending then (Kieron, 2026-11-26). Set by guardrail-stops.
   usage_alert_usd: 29
-  # Automatic stop at this % of ACTUAL spend (godmode: bootstrap-budget-stop.sh; rerun when roles change):
+  # Automatic stop at this % of ACTUAL spend (the stack guardrail-stops; run the guardrails workflow when roles change):
   #  - AWS Budgets attaches guardrails/budget-stop (nothing new and billable) to Claude's user and these
   #    /claude/ roles (ones that don't exist yet are skipped)
   #  - the kill switch (Lambda guardrail-kill-switch, Sydney) stops what's already spending

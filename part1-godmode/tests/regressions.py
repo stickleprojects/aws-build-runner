@@ -329,14 +329,12 @@ def budget_stop_covers_everything():
                  "ec2:CreateVolume", "lambda:CreateFunction", "cloudformation:CreateStack", "iam:PassRole"):
         if must not in denied:
             problems.append(f"budget-stop no longer denies {must}")
-    script = (P1 / "bootstrap-budget-stop.sh").read_text()
+    # The budget, its action and its notice are the stack guardrail-stops since #99 (the scripts went in #109).
+    script = GUARDRAILS_STACK.read_text()
     # Credits are applied on the invoice (never billed); refunds come back later, if at all (2026-11-16).
-    if "IncludeCredit = true" not in script or "IncludeRefund = false" not in script or "IncludeTax = true" not in script:
-        problems.append("bootstrap-budget-stop.sh doesn't make the budget count what would be billed")
-    apply = (P1 / "apply.sh").read_text().replace(" ", "")
-    if "IncludeCredit:true" not in apply or "IncludeRefund:false" not in apply:
-        problems.append("apply.sh creates the budget without credits on and refunds off")
-    if "--approval-model AUTOMATIC" not in script:
+    if not re.search(r"BudgetName: guardrail-monthly\n(?:.*\n){0,8}?\s+IncludeCredit: true\n\s+IncludeRefund: false\n\s+IncludeTax: true", script):
+        problems.append("guardrail-stops doesn't make the budget count what would be billed")
+    if "ApprovalModel: AUTOMATIC" not in script:
         problems.append("the budget action isn't automatic")
     # Kieron (2026-11-16): at the limit, everything must stop spending, not just new things.
     import yaml
@@ -348,7 +346,7 @@ def budget_stop_covers_everything():
     for call in ("terminate_instances", "cancel_spot_instance_requests", "deregister_image", "delete_snapshot"):
         if call not in code:
             problems.append(f"kill_switch.py no longer calls {call}")
-    if "create-subscriber" not in script or "SubscriptionType=SNS" not in script:
+    if "SubscriptionType: SNS" not in script:
         problems.append("the budget no longer notifies the kill switch")
     protected = [r["arn"] for r in (p.get("protected") or {}).get("resources", [])]
     if not any("function:guardrail-" in a for a in protected):
@@ -525,13 +523,13 @@ def stops_cover_more_than_instances():
                         "leaves too little room for the billing lag under the US$35 ceiling")
     if "anomaly_alert_usd" not in settings:
         problems.append("policy.yaml has no anomaly_alert_usd (Cost Anomaly Detection)")
-    boot = (P1 / "bootstrap-budget-stop.sh").read_text()
+    boot = GUARDRAILS_STACK.read_text()   # was bootstrap-budget-stop.sh, retired in #109
     for alarm in ("guardrail-fast-network-out", "guardrail-fast-lambda-invocations", "guardrail-fast-log-ingest"):
-        if alarm not in boot:
-            problems.append(f"bootstrap-budget-stop.sh doesn't create alarm {alarm}")
+        if f"AlarmName: {alarm}\n" not in boot:
+            problems.append(f"guardrail-stops doesn't create alarm {alarm}")
     for env in ("THROTTLE_LAMBDAS", "DELETE_DETACHED_VOLUMES", "RELEASE_UNUSED_ADDRESSES", "DELETE_INTERFACE_ENDPOINTS"):
-        if f"{env}: $" not in boot:
-            problems.append(f"bootstrap-budget-stop.sh doesn't pass {env} to the kill switch")
+        if not re.search(rf"^\s+{env}: ", boot, re.M):
+            problems.append(f"guardrail-stops doesn't pass {env} to the kill switch")
     denied = set(json.loads((P1 / "bootstrap" / "budget-stop-policy.json").read_text())["Statement"][0]["Action"])
     # At the limit nothing may undo the kill switch's work or start new spending by another route.
     for action in ("ec2:ModifyVolume", "ec2:CopySnapshot", "lambda:UpdateFunctionCode",
@@ -589,7 +587,8 @@ def smoke_test_remote_checks_are_posix_and_fail_closed():
       "from 25 to 29 (about £23, Kieron) the account budget, and its stop, stayed at US$25.")
 def budget_limit_comes_from_policy():
     problems = []
-    for script in ("bootstrap-budget-stop.sh", "bootstrap-org-budget-stop.sh"):
+    # The account budget is guardrail-stops now (#109): guardrails_stack_keeps_the_scripts_fixes checks its limit.
+    for script in ("bootstrap-org-budget-stop.sh",):
         text = (P1 / script).read_text()
         if "['account_settings']['budget_usd']" not in text:
             problems.append(f"{script} doesn't read budget_usd from policy.yaml")
@@ -822,9 +821,10 @@ def webhook_is_capped_and_kill_switch_reserved():
     m = re.search(r"^\s+ReservedConcurrentExecutions:\s*(\d+)", hook, re.M)
     if not m or not 1 <= int(m.group(1)) <= 10:
         problems.append("template.yaml: the webhook needs ReservedConcurrentExecutions between 1 and 10")
-    boot = (P1 / "bootstrap-budget-stop.sh").read_text()
-    if not re.search(r'put-function-concurrency .*--function-name "\$FUNCTION" --reserved-concurrent-executions [1-9]', boot):
-        problems.append("bootstrap-budget-stop.sh doesn't reserve concurrency for the kill switch")
+    import yaml   # the kill switch is in guardrail-stops (bootstrap-budget-stop.sh was retired in #109)
+    ks = ((yaml.safe_load(GUARDRAILS_STACK.read_text()) or {}).get("Resources", {}).get("KillSwitch") or {}).get("Properties", {})
+    if "ReservedConcurrentExecutions" not in ks:
+        problems.append("guardrail-stops doesn't reserve concurrency for the kill switch")
     checklist = (P1 / "CHECKLIST.md").read_text()
     if re.search(r"delete-function-concurrency[^`]*build-runner-webhook|\(and `build-runner-webhook`\)", checklist):
         problems.append("CHECKLIST.md recovers the webhook by deleting its concurrency, which removes its flood cap")
@@ -1011,17 +1011,17 @@ def every_driver_has_a_smoke_check():
       "unnoticed. Kieron chose a second, alerts-only budget on usage before credits; the stop stays on the bill.")
 def usage_before_credits_is_watched():
     problems = []
-    apply = (P1 / "apply.sh").read_text()
-    flat = apply.replace(" ", "")
-    if "USAGE_BUDGET_NAME=guardrail-monthly-usage" not in flat:
-        problems.append("apply.sh doesn't set up the guardrail-monthly-usage budget")
-    if "IncludeCredit:false" not in flat:
-        problems.append("apply.sh's usage budget doesn't count usage before credits (IncludeCredit:false)")
-    if "IncludeCredit:true" not in flat:
-        problems.append("apply.sh's stop budget no longer counts what would be billed (IncludeCredit:true)")
-    stop = (P1 / "bootstrap-budget-stop.sh").read_text()
-    if "guardrail-monthly-usage" in stop:
-        problems.append("bootstrap-budget-stop.sh puts a stop on the usage budget; it's alerts only")
+    # Both budgets are the stack guardrail-stops (apply.sh's budget step and bootstrap-budget-stop.sh went in #109).
+    stack = GUARDRAILS_STACK.read_text()
+    usage = stack.split("BudgetName: guardrail-monthly-usage", 1)
+    if len(usage) < 2:
+        problems.append("guardrail-stops doesn't set up the guardrail-monthly-usage budget")
+    elif not re.match(r"(?:.*\n){0,8}?\s+IncludeCredit: false", usage[1]):
+        problems.append("the usage budget doesn't count usage before credits (IncludeCredit: false)")
+    if not re.search(r"BudgetName: guardrail-monthly\n(?:.*\n){0,8}?\s+IncludeCredit: true", stack):
+        problems.append("the stop budget no longer counts what would be billed (IncludeCredit: true)")
+    if re.search(r"BudgetName: guardrail-monthly-usage\n", stack.split("ApprovalModel", 1)[0].rsplit("AWS::Budgets::BudgetsAction", 1)[-1]):
+        problems.append("guardrail-stops puts a stop on the usage budget; it's alerts only")
     role = (P1 / "bootstrap" / "apply-role-policy.json").read_text()
     if "budget/guardrail-monthly-usage" not in role:
         problems.append("the apply role can't create or update guardrail-monthly-usage")
@@ -1046,9 +1046,9 @@ def lambda_ceiling_without_the_quota():
         m = re.search(r"^\s+ReservedConcurrentExecutions:\s*(\d+)", block, re.M)
         if not m or not 1 <= int(m.group(1)) <= 10:
             problems.append(f"template.yaml: the {name} needs ReservedConcurrentExecutions between 1 and 10")
-    boot = (P1 / "bootstrap-budget-stop.sh").read_text()
-    if not re.search(r"guardrail-fast-lambda-concurrency[\s\S]{0,300}--metric-name ConcurrentExecutions --statistic Maximum", boot):
-        problems.append("bootstrap-budget-stop.sh doesn't create the Lambda concurrency alarm")
+    boot = GUARDRAILS_STACK.read_text()   # was bootstrap-budget-stop.sh, retired in #109
+    if not re.search(r"AlarmName: guardrail-fast-lambda-concurrency\n[\s\S]{0,400}?MetricName: ConcurrentExecutions\n", boot):
+        problems.append("guardrail-stops doesn't create the Lambda concurrency alarm")
     mc = re.search(r"^      lambda_concurrent: (\d+)", (P1 / "policy.yaml").read_text(), re.M)
     if not mc or not 11 <= int(mc.group(1)) <= 50:
         problems.append("policy.yaml fast_stop.lambda_concurrent must be 11-50 (above the caps' 4+5+2, far below 1,000)")
@@ -1090,9 +1090,9 @@ def guardrails_drift_is_checked():
               if not re.match(r"[a-z]+:(Get|List|Describe|View|LookupEvents$)", a) and a not in INERT_CHECK_ACTIONS]
     if writes:
         problems.append(f"the check role can do more than read: {writes}")
-    boot = (P1 / "bootstrap-github-apply.sh").read_text()
-    if "aws-build-runner-guardrails-check" not in boot or "check-policy.json" not in boot:
-        problems.append("bootstrap-github-apply.sh doesn't create the check role")
+    boot = GODMODE_STACK.read_text()   # was bootstrap-github-apply.sh, retired in #109
+    if "RoleName: aws-build-runner-guardrails-check" not in boot:
+        problems.append("guardrail-godmode doesn't create the check role")
     return problems
 
 
@@ -1121,7 +1121,7 @@ def guardrails_workflow_is_fenced():
         return ["there's no guardrails workflow"]
     wf = wf_path.read_text()
     for need, why in (("environment: guardrails\n", "it doesn't wait for the guardrails environment's approval"),
-                      ("bootstrap-budget-stop.sh", "it doesn't run bootstrap-budget-stop.sh"),
+                      ("stack-change-set.sh apply guardrail-stops", "it doesn't change guardrail-stops by change set"),
                       ("github.ref == 'refs/heads/main'", "it isn't limited to main")):
         if need not in wf:
             problems.append(f"guardrails.yml: {why}")
@@ -1149,9 +1149,9 @@ def guardrails_workflow_is_fenced():
             problems.append(f"{st['Sid']}: IAM changes on a wildcard resource ({res})")
         if "iam:PassRole" in acts and "iam:PassedToService" not in json.dumps(st.get("Condition", {})):
             problems.append(f"{st['Sid']}: PassRole without an iam:PassedToService condition")
-    boot = (P1 / "bootstrap-github-apply.sh").read_text()
-    if "aws-build-runner-guardrails" not in boot or "guardrails-policy.json" not in boot:
-        problems.append("bootstrap-github-apply.sh doesn't create the guardrails role")
+    boot = GODMODE_STACK.read_text()   # was bootstrap-github-apply.sh, retired in #109
+    if "RoleName: aws-build-runner-guardrails\n" not in boot:
+        problems.append("guardrail-godmode doesn't create the guardrails role")
     return problems
 
 
@@ -1200,12 +1200,11 @@ def pipeline_roles_cannot_escalate():
                     problems.append(f"boundary {st['Sid']}: allows {a}")
             if any(a.startswith("iam:") for a in acts) and "policy/guardrails/budget-stop" not in json.dumps(st.get("Condition", {})):
                 problems.append(f"boundary {st['Sid']}: IAM attach not limited to guardrails/budget-stop")
-    script = (P1 / "bootstrap-budget-stop.sh").read_text()
-    for call in ("update-assume-role-policy", "create-policy-version", "create-policy ", "put-role-permissions-boundary"):
-        if re.search(rf"^[^#]*aws iam {call}", script, re.M):
-            problems.append(f"bootstrap-budget-stop.sh (run by the workflow) calls aws iam {call.strip()}")
-    if script.count("--permissions-boundary") < 2:
-        problems.append("bootstrap-budget-stop.sh creates a helper role without the boundary")
+    # What the workflow runs is a change set on guardrail-stops (#109): it may hold no roles or managed policies.
+    stack = GUARDRAILS_STACK.read_text()
+    for kind in ("AWS::IAM::Role", "AWS::IAM::ManagedPolicy", "AWS::IAM::User", "AWS::IAM::OIDCProvider"):
+        if f"Type: {kind}\n" in stack:
+            problems.append(f"guardrail-stops (run by the workflow) creates {kind}; only guardrail-godmode, from CloudShell, may")
     return problems
 
 
@@ -1262,7 +1261,7 @@ def region_lock_holds():
     script = (P1 / "bootstrap-org-allowed-services.sh").read_text()
     if "p-FullAWSAccess" not in script or script.index("attach-policy --policy-id \"$id\"") > script.index("detach-policy --policy-id \"$FULL\""):
         problems.append("bootstrap-org-allowed-services.sh must attach ours before detaching FullAWSAccess from Root")
-    if 'KS_REGIONS="ap-southeast-2"' not in (P1 / "bootstrap-budget-stop.sh").read_text():
+    if not re.search(r"^\s+REGIONS: ap-southeast-2$", GUARDRAILS_STACK.read_text(), re.M):
         problems.append("the kill switch still sweeps a region other than Sydney")
     if "test_region_lock.py" not in (ROOT / ".github" / "workflows" / "policy.yml").read_text():
         problems.append("CI doesn't test the allow-list against our own calls")
@@ -1825,18 +1824,14 @@ def guardrail_stacks_are_protected(stacks=None):
 @rule("2026-11-29 (#115): the protected-resource denies moved from claude-assistant-policy to claude-assistant-iam. "
       "apply.sh wrote claude-assistant-policy first, so for a few seconds Claude's user would have had neither copy, "
       "and could have touched the kill switch, the fast-stop alarms or the guardrail stacks.")
-def protected_denies_never_lapse(apply_text=None):
+def protected_denies_never_lapse(rollback_text=None):
     import yaml
-    text = apply_text if apply_text is not None else (P1 / "apply.sh").read_text()
     problems = []
-    a = text.find("upsert_policy claude-assistant-iam ")
-    b = text.find("upsert_policy claude-assistant-policy ")
-    if a < 0 or b < 0:
-        return ["apply.sh doesn't write both claude-assistant-iam and claude-assistant-policy"]
-    if a > b:
-        problems.append("apply.sh writes claude-assistant-policy before claude-assistant-iam, which holds the protected denies")
+    # apply.sh's own policy writes went in #109: the stack guardrail-claude writes them, claude-assistant-iam first
+    # (DependsOn; claude_stack_is_the_generated_policies checks it).
     # A rollback goes the other way (old claude-assistant-policy holds them), so it restores that one first.
-    if "for name in claude-assistant-policy claude-assistant-iam " not in (P1 / "rollback.sh").read_text():
+    rollback = rollback_text if rollback_text is not None else (P1 / "rollback.sh").read_text()
+    if "for name in claude-assistant-policy claude-assistant-iam " not in rollback:
         problems.append("rollback.sh must restore claude-assistant-policy before claude-assistant-iam")
     iam = json.loads((P1 / "out" / "claude-assistant-iam.json").read_text())
     n = len(yaml.safe_load((P1 / "policy.yaml").read_text())["protected"]["resources"])

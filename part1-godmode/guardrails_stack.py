@@ -2,7 +2,7 @@
 """The CloudFormation template for stack guardrail-stops (#99, part of the move in #17).
 
 build-policies.py writes it to out/stacks/guardrail-stops.yaml from policy.yaml, with bootstrap/kill_switch.py
-inline. It makes what bootstrap-budget-stop.sh and apply.sh's budget step make today:
+inline. It makes what bootstrap-budget-stop.sh and apply.sh's budget step made before it (both retired in #109):
   - budgets guardrail-monthly (what would be billed; the stop) and guardrail-monthly-usage (usage before credits;
     alerts only), with their email notifications
   - the budget action: at budget_stop.at_percent of ACTUAL spend, AWS Budgets attaches guardrails/budget-stop to

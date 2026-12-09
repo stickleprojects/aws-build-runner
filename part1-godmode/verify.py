@@ -199,13 +199,13 @@ def build_cases(p, cfg):
         add(Case(action, "denied", me, g))
     add(Case("iam:CreateServiceLinkedRole", user_only, "*", g, **{"iam:AWSServiceName": "spot.amazonaws.com"}))
     add(Case("iam:CreateServiceLinkedRole", "denied", "*", g, **{"iam:AWSServiceName": "rds.amazonaws.com"}))
-    # The GitHub Actions apply role (bootstrap-github-apply.sh) is godmode: Claude can't touch or use it.
+    # The GitHub Actions apply role (the stack guardrail-godmode) is godmode: Claude can't touch or use it.
     apply_role = f"arn:aws:iam::{acct}:role/godmode/aws-build-runner-apply"
     for action in ("iam:UpdateAssumeRolePolicy", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:DeleteRole",
                    "iam:DeleteRolePolicy", "sts:AssumeRole"):
         add(Case(action, "denied", apply_role, g))
     add(Case("iam:PassRole", "denied", apply_role, g, **{"iam:PassedToService": "ec2.amazonaws.com"}))
-    # The budget stop (bootstrap-budget-stop.sh) is godmode: Claude can't detach it or touch its runner role.
+    # The budget stop (the stack guardrail-stops) is godmode: Claude can't detach it or touch its runner role.
     stop_policy = f"arn:aws:iam::{acct}:policy/guardrails/budget-stop"
     for action in ("iam:DetachUserPolicy", "iam:DeleteUserPolicy"):
         add(Case(action, "denied", f"arn:aws:iam::{acct}:user/{cfg['AWS_CLAUDE_USER']}", g,

@@ -145,10 +145,10 @@ check("anomaly subscription missing: drift", "Anomaly" in names(drift(anomaly_us
 
 r = copy.deepcopy(live_matching()["apply_role"]); r["policy"]["Statement"].append({"Effect": "Allow", "Action": "*", "Resource": "*"})
 f = drift(apply_role=r)
-check("2026-11-27: the apply role out of step with bootstrap/: drift, fixed by bootstrap-github-apply.sh",
+check("2026-11-27: the apply role out of step with bootstrap/: drift, fixed from CloudShell (guardrail-godmode)",
       any("aws-build-runner-apply policy" in x["what"] and x["fix"] == gc.FIX_GITHUB for x in f), f)
 f = drift(guard_role=None)
-check("the guardrails role missing: drift, fixed by bootstrap-github-apply.sh",
+check("the guardrails role missing: drift, fixed from CloudShell (guardrail-godmode)",
       any(x["what"].endswith("aws-build-runner-guardrails") and x["fix"] == gc.FIX_GITHUB for x in f), f)
 f = drift(check_role=None)
 check("the check role missing: drift, said as missing", any(x["what"].endswith("guardrails-check") and x["live"] == "missing" for x in f), f)

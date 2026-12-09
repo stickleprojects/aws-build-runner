@@ -1,9 +1,10 @@
-# Guardrails (#42 A): runs part1-godmode/bootstrap-budget-stop.sh from main, in place of CloudShell. It sets up
-# the budget stop, the kill switch, the fast-stop alarms and the anomaly alert to match the repo, and ends with
-# a dry run of the kill switch. The guardrails-check workflow then confirms everything matches.
+# Guardrails (#42 A, #102): changes the stack guardrail-stops from main by the change set the approval page
+# previewed. The stack is the budget stop, the kill switch, the fast-stop alarms and the anomaly alert; the run ends
+# with a dry run of the kill switch. (Until #109 it ran bootstrap-budget-stop.sh where there was no stack.)
+# The guardrails-check workflow then confirms everything matches.
 #
 # The job waits for Kieron's approval (GitHub environment "guardrails"), then signs in by OIDC as
-# godmode/aws-build-runner-guardrails (bootstrap-github-apply.sh), which only that environment on main can
+# godmode/aws-build-runner-guardrails (the stack guardrail-godmode), which only that environment on main can
 # assume. That role can change only the guardrails, by name: never Claude's user or policies, the apply role,
 # or itself. Account details are environment secrets, masked in the logs.
 name: guardrails
@@ -59,7 +60,7 @@ jobs:
             echo
             python3 -I part1-godmode/release_preview.py --last "$last" --head "$head" \
               --role bootstrap/guardrails-role-policy.json --role-name godmode/aws-build-runner-guardrails \
-              part1-godmode/bootstrap-budget-stop.sh part1-godmode/lib.sh part1-godmode/config.py \
+              part1-godmode/lib.sh part1-godmode/config.py \
               part1-godmode/stack-change-set.sh part1-godmode/change_set.py part1-godmode/build-policies.py \
               part1-godmode/guardrails_stack.py part1-godmode/out/stacks/guardrail-stops.yaml \
               part1-godmode/bootstrap part1-godmode/policy.yaml .github/workflows/guardrails.yml
@@ -134,9 +135,9 @@ jobs:
           role-session-name: github-guardrails-${{ github.run_id }}
           aws-region: ap-southeast-2
 
-      # Where the stack guardrail-stops exists (build-runner, #17), the guardrails change by change set, the one the
-      # preview showed (#102). Elsewhere bootstrap-budget-stop.sh sets them up by API calls, as before.
-      - name: Set up the guardrails (change set on guardrail-stops, or bootstrap-budget-stop.sh)
+      # The guardrails change by change set on guardrail-stops, the one the preview showed (#102). An account
+      # without the stack is refused: the API-call route (bootstrap-budget-stop.sh) went with the identity account (#109).
+      - name: Set up the guardrails (change set on guardrail-stops)
         env:
           NOTE: ${{ inputs.note }}
         run: |
@@ -150,6 +151,7 @@ jobs:
                    --payload "{\"dry_run\": true, \"mode\": \"${mode}\"}" "$RUNNER_TEMP/dry-run.json" >/dev/null
                  jq . "$RUNNER_TEMP/dry-run.json"
                done ;;
-            1) part1-godmode/bootstrap-budget-stop.sh ;;
+            1) echo "::error::No stack guardrail-stops in this account: set it up with setup-build-runner-admin.sh in CloudShell."
+               exit 1 ;;
             *) exit 1 ;;
           esac

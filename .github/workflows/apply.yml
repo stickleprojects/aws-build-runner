@@ -1,7 +1,7 @@
 # Apply (or roll back) Claude's AWS policies from GitHub: Actions → apply → Run workflow on main.
 # The job waits for Kieron's approval (GitHub environment "aws" or "aws-rollback"), then signs in
-# to AWS through OIDC as godmode/aws-build-runner-apply: no stored AWS keys. That role exists only
-# after part1-godmode/bootstrap-github-apply.sh (godmode, once) and can do only what these scripts need.
+# to AWS through OIDC as godmode/aws-build-runner-apply: no stored AWS keys. That role is in the stack
+# guardrail-godmode (CloudShell, setup-build-runner-admin.sh) and can do only what these scripts need.
 #
 # The account id, user name, alert email and role ARN are environment secrets, so they're masked
 # in this public repo's logs.

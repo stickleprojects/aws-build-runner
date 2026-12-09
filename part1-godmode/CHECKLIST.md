@@ -34,7 +34,8 @@ plus apply (`rollback.sh` refuses).
 
 ### One-time setup (godmode)
 
-- In CloudShell (steps 1–2 below first, if CloudShell isn't set up yet):
+- In CloudShell (steps 1–2 below first, if CloudShell isn't set up yet). *Retired in #109: the script is gone;
+  build-runner gets these from the stack `guardrail-godmode`.*
   ```bash
   export PATH=$HOME/bin:$PATH; cd ~/aws-build-runner/part1-godmode && git pull && ./bootstrap-github-apply.sh
   ```
@@ -57,8 +58,8 @@ sets them:
 ```bash
 export AWS_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)" AWS_CLAUDE_USER=<Claude's user> AWS_ALERT_EMAIL=<alert email> && cd ~/aws-build-runner && git pull && cd part1-godmode && ./bootstrap-github-apply.sh
 ```
-(Claude gives you this with the real values, in chat.) As a fallback, `./bootstrap-budget-stop.sh` also runs in
-CloudShell with the same exports.
+(Claude gives you this with the real values, in chat.) *Retired in #109: both scripts are gone; in build-runner
+these are the stacks `guardrail-godmode` and `guardrail-stops`.*
 Makes the budget count what would be billed (credits reduce it, refunds don't, tax counts), and creates `guardrails/budget-stop` and the
 role AWS Budgets uses to attach it. Then sets the budget action: at 100 % of actual spend, attach it automatically to
 Claude's user and roles. Ends by listing the action. To lift a stop once you've decided: Billing → Budgets →

@@ -143,12 +143,11 @@ for bad in (["build-godmode"], ["guardrail-godmode", "build-guardrails"], ["godm
 check("guardrail_stacks_are_protected passes on today's stacks", reg.guardrail_stacks_are_protected() == [],
       reg.guardrail_stacks_are_protected())
 
-apply_text = (P1 / "apply.sh").read_text()
-old_order = apply_text.replace('upsert_policy claude-assistant-iam / "$pol/claude-assistant-iam.json"\n', "").replace(
-    'upsert_policy claude-assistant-policy / "$pol/claude-assistant-policy.json"\n',
-    'upsert_policy claude-assistant-policy / "$pol/claude-assistant-policy.json"\nupsert_policy claude-assistant-iam / "$pol/claude-assistant-iam.json"\n')
-check("rule catches: apply.sh writing the policy before the IAM document (#115)",
-      any("before claude-assistant-iam" in p for p in reg.protected_denies_never_lapse(old_order)), old_order[-300:])
+rollback_text = (P1 / "rollback.sh").read_text()
+old_order = rollback_text.replace("for name in claude-assistant-policy claude-assistant-iam ",
+                                  "for name in claude-assistant-iam claude-assistant-policy ")
+check("rule catches: rollback.sh restoring the IAM document before the policy (#115)",
+      any("rollback.sh must restore" in p for p in reg.protected_denies_never_lapse(old_order)), old_order[-300:])
 check("protected_denies_never_lapse passes today", reg.protected_denies_never_lapse() == [], reg.protected_denies_never_lapse())
 
 print(f"\n{'all passed' if not failed else f'{failed} failed'}")

@@ -4,7 +4,7 @@
 # Two ways to run it (CHECKLIST.md): the "apply" GitHub Actions workflow (after your approval, as
 # the role godmode/aws-build-runner-apply), or by hand in CloudShell.
 #
-#   ./apply.sh [ALERT_EMAIL]     (default: AWS_ALERT_EMAIL from config.py: env, .env.local or repo variable)
+#   ./apply.sh
 #
 # Lifecycle of a policy:
 #   1. generated + checked   CI on main: build, lint, offline checks -> artifact "policies-<commit>"
@@ -12,9 +12,10 @@
 #   3. checked again here    3a artifact integrity and artifact == this checkout, 3b Access Analyzer,
 #                            3c IAM simulator on the drafts. Nothing in AWS changes before these pass.
 #   4. applied               4a policies, 4b account settings, 4c simulator on the live result
-#                            Where the stack guardrail-claude exists (build-runner, #17), 4a is a change set on it
-#                            (stack-change-set.sh, checked against the preview the approval page showed), and 4b
-#                            leaves the budgets to the stack guardrail-stops (the guardrails workflow, #102).
+#                            4a is a change set on the stack guardrail-claude (stack-change-set.sh, checked against
+#                            the preview the approval page showed); the budgets are the stack guardrail-stops (the
+#                            guardrails workflow, #102). An account without guardrail-claude is refused: the IAM-call
+#                            route for the first account went with it (#109, #110).
 #   5. recorded              IAM tags on each policy (applied-commit/-at/-by), 5a drift check against
 #                            them, then a GitHub deployment "success" saying who applied it and when
 set -Eeuo pipefail   # -E: the ERR trap also fires inside functions
@@ -22,17 +23,12 @@ cd "$(dirname "$0")"
 # shellcheck source=lib.sh
 . ./lib.sh
 
-ALERT_EMAIL="${1:-$(python3 -I config.py AWS_ALERT_EMAIL)}"
 yaml_get() { python3 -I -c "import yaml; print(yaml.safe_load(open('policy.yaml'))$1)"; }
 # Account id and user name live outside the repo (env, .env.local or gh variable): see config.py.
 ACCOUNT_ID="$(python3 -I config.py AWS_ACCOUNT_ID)"
 USER_NAME="$(python3 -I config.py AWS_CLAUDE_USER)"
 REGION="$(yaml_get "['region']")"
 BOUNDARY_PATH_NAME="$(yaml_get "['iam']['boundary']")"      # e.g. guardrails/claude-boundary
-BUDGET_USD="$(yaml_get "['account_settings']['budget_usd']")"
-BUDGET_NAME=guardrail-monthly
-USAGE_BUDGET_NAME=guardrail-monthly-usage   # usage before credits: alerts only (2026-11-26)
-USAGE_ALERT_USD="$(yaml_get "['account_settings']['usage_alert_usd']")"
 ENVIRONMENT=aws
 
 # ---------- 0. who and where ----------
@@ -104,8 +100,10 @@ tail -1 "$work/verify-local.txt"
 # ---------- 4. apply (recorded as a GitHub deployment from here on) ----------
 stacks=0; ./stack-change-set.sh exists guardrail-claude || stacks=$?
 case "$stacks" in
-  0) STACK_ACCOUNT=true;  echo "guardrail-claude is here: policies change by change set, budgets stay with guardrail-stops" ;;
-  1) STACK_ACCOUNT=false; echo "no guardrail-claude here: policies change by IAM calls, as before #17" ;;
+  0) echo "guardrail-claude is here: policies change by change set, budgets stay with guardrail-stops" ;;
+  1) echo "Refusing: no stack guardrail-claude in this account. Claude's policies are that stack (set up by" \
+          "setup-build-runner-admin.sh); the IAM-call route went with the identity account (#110). Nothing was changed." >&2
+     exit 1 ;;
   *) echo "Nothing was changed." >&2; exit 1 ;;
 esac
 # Exported credentials (laptop route) last ~15 minutes. Don't start changing AWS with less than
@@ -131,89 +129,12 @@ caller_short="$(sed -E 's#^arn:aws:(sts|iam)::[0-9]+:(assumed-role|user|role)/##
 deployment_status in_progress "Applying, by ${gh_user} (${caller_short})"
 trap 'deployment_status failure "apply.sh failed; AWS may be partly updated. Re-run apply.sh."; rm -rf "$work"' ERR
 
-# upsert_policy NAME PATH FILE: create, or add a version and make it the default
-# (IAM keeps at most 5 versions, so the oldest non-default one goes first).
-upsert_policy() {
-  local name="$1" path="$2" file="$3" arn="arn:aws:iam::${ACCOUNT_ID}:policy${2}${1}"
-  if aws iam get-policy --policy-arn "$arn" >/dev/null 2>&1; then
-    # Already identical? Then don't add a version (reruns would fill IAM's 5-version history).
-    local current
-    current="$(aws iam get-policy-version --policy-arn "$arn" \
-      --version-id "$(aws iam get-policy --policy-arn "$arn" --query Policy.DefaultVersionId --output text)" \
-      --query PolicyVersion.Document --output json | jq -S -c .)"
-    if [[ "$current" == "$(jq -S -c . "$file")" ]]; then echo "unchanged ${arn}"; return; fi
-    local old
-    read -r -a old <<<"$(aws iam list-policy-versions --policy-arn "$arn" \
-      --query 'Versions[?!IsDefaultVersion] | sort_by(@, &CreateDate)[].VersionId' --output text)"
-    if (( ${#old[@]} >= 4 )); then aws iam delete-policy-version --policy-arn "$arn" --version-id "${old[0]}"; fi
-    aws iam create-policy-version --policy-arn "$arn" --policy-document "file://$file" --set-as-default \
-      --query PolicyVersion.VersionId --output text | sed "s|^|updated ${arn} -> |"
-  else
-    aws iam create-policy --policy-name "$name" --path "$path" --policy-document "file://$file" \
-      --description "Generated from ${REPO} part1-godmode/policy.yaml" \
-      --query Policy.Arn --output text | sed 's|^|created |'
-  fi
-}
-
 want=("arn:aws:iam::${ACCOUNT_ID}:policy/claude-assistant-policy" "arn:aws:iam::${ACCOUNT_ID}:policy/claude-assistant-iam")
 echo "== 4a. policies"
-if [[ "$STACK_ACCOUNT" == true ]]; then
-  ./stack-change-set.sh apply guardrail-claude
-else
-boundary_name="${BOUNDARY_PATH_NAME##*/}"
-boundary_dir="${BOUNDARY_PATH_NAME%/*}"
-upsert_policy "$boundary_name" "/${boundary_dir}/" "$pol/claude-boundary.json"
-# claude-assistant-iam first: it now holds the protected-resource denies (#115). Writing it before the policy that
-# used to hold them means the user is never, even for a moment, without them.
-upsert_policy claude-assistant-iam / "$pol/claude-assistant-iam.json"
-upsert_policy claude-assistant-policy / "$pol/claude-assistant-policy.json"
-
-for arn in "${want[@]}"; do aws iam attach-user-policy --user-name "$USER_NAME" --policy-arn "$arn"; done
-for arn in $(aws iam list-attached-user-policies --user-name "$USER_NAME" --query 'AttachedPolicies[].PolicyArn' --output text); do
-  if [[ " ${want[*]} " != *" $arn "* ]]; then
-    aws iam detach-user-policy --user-name "$USER_NAME" --policy-arn "$arn"; echo "detached $arn (not in policy.yaml)"
-  fi
-done
-inline="$(aws iam list-user-policies --user-name "$USER_NAME" --query PolicyNames --output text)"
-[[ -z "$inline" ]] || echo "WARNING: ${USER_NAME} has inline policies not managed here: ${inline}. Remove them by hand."
-groups="$(aws iam list-groups-for-user --user-name "$USER_NAME" --query 'Groups[].GroupName' --output text)"
-[[ -z "$groups" ]] || echo "WARNING: ${USER_NAME} is in groups that may grant more: ${groups}"
-fi
+./stack-change-set.sh apply guardrail-claude
 
 echo "== 4b. account settings"
-if [[ "$STACK_ACCOUNT" == true ]]; then
-  echo "budgets: in the stack guardrail-stops; the guardrails workflow changes them"
-else
-budget_json="$(jq -n --arg n "$BUDGET_NAME" --arg a "$BUDGET_USD" \
-  '{BudgetName:$n, BudgetType:"COST", TimeUnit:"MONTHLY", BudgetLimit:{Amount:$a, Unit:"USD"},
-    CostTypes:{IncludeCredit:true, IncludeRefund:false, IncludeTax:true}}')"   # what would be billed
-if aws budgets describe-budget --account-id "$ACCOUNT_ID" --budget-name "$BUDGET_NAME" >/dev/null 2>&1; then
-  aws budgets update-budget --account-id "$ACCOUNT_ID" --new-budget "$budget_json"
-  echo "budget ${BUDGET_NAME}: limit US\$${BUDGET_USD} (existing alert recipients kept)"
-else
-  notifications="$(jq -n --arg e "$ALERT_EMAIL" '
-    [ {t:"ACTUAL",p:50}, {t:"ACTUAL",p:80}, {t:"ACTUAL",p:100}, {t:"FORECASTED",p:100} ]
-    | map({Notification:{NotificationType:.t, ComparisonOperator:"GREATER_THAN", Threshold:.p, ThresholdType:"PERCENTAGE"},
-           Subscribers:[{SubscriptionType:"EMAIL", Address:$e}]})')"
-  aws budgets create-budget --account-id "$ACCOUNT_ID" --budget "$budget_json" --notifications-with-subscribers "$notifications"
-  echo "budget ${BUDGET_NAME}: created, US\$${BUDGET_USD}/month, alerts to ${ALERT_EMAIL}"
-fi
-# Usage before credits, alerts only: while credits cover the bill, the budget above reads US$0 and can't fire.
-usage_json="$(jq -n --arg n "$USAGE_BUDGET_NAME" --arg a "$USAGE_ALERT_USD" \
-  '{BudgetName:$n, BudgetType:"COST", TimeUnit:"MONTHLY", BudgetLimit:{Amount:$a, Unit:"USD"},
-    CostTypes:{IncludeCredit:false, IncludeRefund:false, IncludeTax:true}}')"   # usage, before credits
-if aws budgets describe-budget --account-id "$ACCOUNT_ID" --budget-name "$USAGE_BUDGET_NAME" >/dev/null 2>&1; then
-  aws budgets update-budget --account-id "$ACCOUNT_ID" --new-budget "$usage_json"
-  echo "budget ${USAGE_BUDGET_NAME}: limit US\$${USAGE_ALERT_USD}, usage before credits (existing alert recipients kept)"
-else
-  notifications="$(jq -n --arg e "$ALERT_EMAIL" '
-    [ {t:"ACTUAL",p:80}, {t:"ACTUAL",p:100}, {t:"FORECASTED",p:100} ]
-    | map({Notification:{NotificationType:.t, ComparisonOperator:"GREATER_THAN", Threshold:.p, ThresholdType:"PERCENTAGE"},
-           Subscribers:[{SubscriptionType:"EMAIL", Address:$e}]})')"
-  aws budgets create-budget --account-id "$ACCOUNT_ID" --budget "$usage_json" --notifications-with-subscribers "$notifications"
-  echo "budget ${USAGE_BUDGET_NAME}: created, US\$${USAGE_ALERT_USD}/month of usage before credits, alerts only, to ${ALERT_EMAIL}"
-fi
-fi
+echo "budgets: in the stack guardrail-stops; the guardrails workflow changes them"
 aws s3control put-public-access-block --account-id "$ACCOUNT_ID" --public-access-block-configuration \
   BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 echo "S3 public access: blocked for the whole account"
