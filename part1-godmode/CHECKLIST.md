@@ -15,22 +15,22 @@ and the `policy` CI run on `main` has finished green. `apply.sh` refuses otherwi
 ## Automated: apply from GitHub (once set up)
 
 1. Open https://github.com/stickleprojects/aws-build-runner/actions/workflows/apply.yml
-2. **Run workflow**. Branch `main`, action **apply** (or **rollback**). Then **Run workflow**.
+2. **Run workflow**. Branch `main`, with a note. Then **Run workflow**.
 3. The run waits for approval: open it, then **Review deployments** → tick the environment → **Approve and deploy**.
-4. It runs `apply.sh` (or `rollback.sh`) exactly as below and shows the same output in the log, with
+4. It runs `apply.sh` exactly as below and shows the same output in the log, with
    the account details masked. The run *is* the deployment record: who started it, who approved it, when.
 
 It signs in to AWS through GitHub's OIDC as the role `godmode/aws-build-runner-apply`, with no stored
 keys. That role can only manage Claude's three policies and the account safety settings, and only a
-job in this repo's `aws` or `aws-rollback` environment, from `main`, after your approval, can use it.
+job in this repo's `aws` environment, from `main`, after your approval, can use it.
 
-**Rollback** puts the previous version of each policy back, or detaches a policy that was new. It marks
-the last apply's deployment inactive, and opens an issue to revert the change in git.
+**To undo a change**, revert its PR, merge, and apply again. (`rollback.sh` and the rollback action, which set
+old IAM versions by hand, were removed after #109: they fought the stack `guardrail-claude`.)
 
 **In build-runner (#102)** the run page shows a second job before the approval: *what CloudFormation would change*,
 with the change set for `guardrail-claude` (apply) or `guardrail-stops` (guardrails). Rows marked ⚠ remove or
 replace something; read those first. The approved run executes only that change. Rollback there is a revert PR
-plus apply (`rollback.sh` refuses).
+plus apply.
 
 ### One-time setup (godmode)
 
@@ -41,8 +41,8 @@ plus apply (`rollback.sh` refuses).
   ```
   Validates the role's policies with Access Analyzer, then creates the GitHub OIDC provider and the role.
   Ends with the role ARN. Run it again only if `bootstrap/*.json` changes.
-- Claude (from the laptop, as Kieron's GitHub account) sets up the GitHub side: environments `aws`
-  and `aws-rollback` requiring Kieron's approval, from `main` only; the environment secrets
+- Claude (from the laptop, as Kieron's GitHub account) sets up the GitHub side: environment `aws`
+  requiring Kieron's approval, from `main` only; the environment secrets
   `AWS_APPLY_ROLE_ARN`, `AWS_ACCOUNT_ID`, `AWS_CLAUDE_USER` and `AWS_ALERT_EMAIL`.
 
 The manual route below still works and is the fallback.
@@ -277,10 +277,5 @@ As admin, in CloudShell:
 - **Kill switch** (Claude's user can then do nothing at all):
   ```bash
   cd ~/aws-build-runner/part1-godmode && ACCT=$(python3 -I config.py AWS_ACCOUNT_ID) && U=$(python3 -I config.py AWS_CLAUDE_USER) && for p in claude-assistant-policy claude-assistant-iam; do aws iam detach-user-policy --user-name "$U" --policy-arn "arn:aws:iam::$ACCT:policy/$p"; done; aws iam list-attached-user-policies --user-name "$U"
-  ```
-- **Rollback** to the previous policy versions: the **apply** workflow with action **rollback** (above), or
-  in CloudShell:
-  ```bash
-  export PATH=$HOME/bin:$PATH; cd ~/aws-build-runner/part1-godmode && git pull && ./rollback.sh
   ```
 - **Back to the previous approved policy, properly**: revert the change in a PR, merge, apply.

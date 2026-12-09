@@ -40,7 +40,8 @@ You are an AWS architect and operations expert: advise on cost and operations so
   approval is always Kieron's click. Each approval page shows the role's limits and the diff of the code the
   run executes since the last approved run (`release_preview.py`).
   - **apply**: Claude's policies, the budgets and account settings (`godmode/aws-build-runner-apply`).
-    Rollback is the same workflow with action `rollback`. `apply.sh` in CloudShell is the fallback.
+    To undo a change, revert its PR and apply again (a failed update rolls itself back); `rollback.sh` is gone.
+    `apply.sh` in CloudShell is the fallback.
   - **guardrails**: a change set on the stack `guardrail-stops`, i.e. the budget stop, kill switch, fast-stop alarms and
     anomaly alert (`godmode/aws-build-runner-guardrails`, which can't widen any permission).
   - **guardrails-check** runs after both, and daily at 07:30 Sydney (read-only). It opens or closes one

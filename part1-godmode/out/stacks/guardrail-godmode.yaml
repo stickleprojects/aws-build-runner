@@ -175,7 +175,7 @@ Resources:
     Properties:
       RoleName: aws-build-runner-apply
       Path: /godmode/
-      Description: GitHub Actions apply/rollback for stickleprojects/aws-build-runner (approved runs only)
+      Description: GitHub Actions apply for stickleprojects/aws-build-runner (approved runs only)
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
@@ -192,7 +192,6 @@ Resources:
               token.actions.githubusercontent.com:ref: refs/heads/main
               token.actions.githubusercontent.com:sub:
               - repo:stickleprojects@11067183/aws-build-runner@1459339065:environment:aws
-              - repo:stickleprojects@11067183/aws-build-runner@1459339065:environment:aws-rollback
       Policies:
       - PolicyName: apply-and-rollback
         PolicyDocument:

@@ -5,7 +5,7 @@
 
 guardrails-check runs it after every apply and guardrails run, as godmode/aws-build-runner-guardrails-check. It
 waits until CloudTrail has caught up (events take about 5-15 minutes), then looks up every event made by that run's
-role session (github-apply-N or github-rollback-N for apply, github-guardrails-N for guardrails) in Sydney and
+role session (github-apply-N for apply, github-guardrails-N for guardrails) in Sydney and
 us-east-1, where IAM, STS, Budgets and Cost Explorer record theirs. It prints Markdown: each kind of change, with
 counts and the resources it touched, and every call AWS **refused**.
 
@@ -26,7 +26,7 @@ from collections import defaultdict
 REGIONS = ("ap-southeast-2", "us-east-1")
 REFUSED = re.compile(r"AccessDenied|Unauthorized|NotAuthorized|Forbidden", re.I)
 # The role-session-name each audited workflow signs in with (apply.yml, guardrails.yml).
-SESSIONS = {"apply": ("github-apply-{}", "github-rollback-{}"), "guardrails": ("github-guardrails-{}",)}
+SESSIONS = {"apply": ("github-apply-{}",), "guardrails": ("github-guardrails-{}",)}
 
 
 def sessions_for(workflow: str, run_id: str) -> list[str]:

@@ -111,9 +111,7 @@ def workflow_secrets():
             if not env:
                 continue
             names = set(re.findall(r"secrets\.(AWS_[A-Z_]+)", json.dumps(job)))
-            envs = ["aws", "aws-rollback"] if "aws-rollback" in str(env) else [env]
-            for e in envs:
-                want.setdefault(e, set()).update(names)
+            want.setdefault(env, set()).update(names)
     return want
 
 
@@ -148,8 +146,8 @@ check("an unknown option: usage, nothing called", rc == 1 and not calls, out)
 want = workflow_secrets()
 rc, out, calls = run()
 got = secrets_set(calls)
-first = {"aws", "aws-rollback", "guardrails", "guardrails-check"}
-check("default: sets the four environments, not ami, usage or curfew", rc == 0 and set(got) == first, (rc, out))
+first = {"aws", "guardrails", "guardrails-check"}
+check("default: sets the three environments, not ami, usage or curfew", rc == 0 and set(got) == first, (rc, out))
 check("default: each environment gets exactly the secrets its workflows read",
       all(set(got.get(e, {})) == want[e] for e in first), {e: (sorted(got.get(e, {})), sorted(want[e])) for e in first})
 check("values: account, user, email and ARNs from live",

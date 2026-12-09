@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # On the LAPTOP, as Kieron (his gh, not Claude's App): point the GitHub environments at build-runner (#105, #17).
 #
-#   part1-godmode/set-github-secrets.sh             apply, rollback and the guardrail workflows (aws, aws-rollback,
-#                                                   guardrails, guardrails-check), then start guardrails-check
+#   part1-godmode/set-github-secrets.sh             apply and the guardrail workflows (aws, guardrails,
+#                                                   guardrails-check), then start guardrails-check
 #   part1-godmode/set-github-secrets.sh --runner    also ami, usage and curfew: only at the cut-over (#107), since
 #                                                   it moves the curfew and the usage report off the identity account
 #   part1-godmode/set-github-secrets.sh --dry-run   show what it would set (account id shortened), and set nothing
@@ -72,10 +72,9 @@ role() {  # role NAME: its ARN, which must be in this account
 # environment -> "SECRET=value ..." (the workflows read exactly these; tests/test_set_github_secrets.py checks it)
 declare -A SECRETS
 SECRETS[aws]="AWS_ACCOUNT_ID=$ACCT AWS_CLAUDE_USER=$USER_NAME AWS_ALERT_EMAIL=$ALERT AWS_APPLY_ROLE_ARN=$(role aws-build-runner-apply)"
-SECRETS[aws-rollback]="${SECRETS[aws]}"
 SECRETS[guardrails]="AWS_ACCOUNT_ID=$ACCT AWS_CLAUDE_USER=$USER_NAME AWS_ALERT_EMAIL=$ALERT AWS_GUARDRAILS_ROLE_ARN=$(role aws-build-runner-guardrails)"
 SECRETS[guardrails-check]="AWS_ACCOUNT_ID=$ACCT AWS_CLAUDE_USER=$USER_NAME AWS_GUARDRAILS_CHECK_ROLE_ARN=$(role aws-build-runner-guardrails-check)"
-ENVS=("aws" "aws-rollback" "guardrails" "guardrails-check")  # quoted, so test_region_lock.py does not read it as a CLI call
+ENVS=("aws" "guardrails" "guardrails-check")  # quoted, so test_region_lock.py does not read it as a CLI call
 if [[ "$runner" == true ]]; then
   SECRETS[ami]="AWS_ACCOUNT_ID=$ACCT AWS_AMI_ROLE_ARN=$(role build-runner-ami-ci)"
   SECRETS[usage]="AWS_ACCOUNT_ID=$ACCT AWS_USAGE_ROLE_ARN=$(role build-runner-usage)"
