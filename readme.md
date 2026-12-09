@@ -49,7 +49,7 @@ its own member account, **build-runner**, in the organization's OU `spend-capped
 |---|---|---|
 | **build-runner** (…8293) | The runner (stacks `build-runner`, `build-runner-artifacts`, its image), the guardrail stacks (`guardrail-godmode`, `guardrail-claude`, `guardrail-stops`) and Claude's IAM user | Claude, within [POLICY.md](part1-godmode/POLICY.md); the apply, guardrails and guardrails-check workflows, after Kieron's approval; `guardrail-godmode` only from CloudShell |
 | **kieron-wray-team management** | The organization: SCPs, the org budget stop, centralized root access. CloudShell admin sessions reach build-runner through `OrganizationAccountAccessRole` | Kieron only: `part1-godmode/setup-build-runner-admin.sh` and the org scripts |
-| **identity delegated admin** (…1784) | The organization's sign-in. The old runner and Claude's old user stay until the teardown ([#110](https://github.com/stickleprojects/aws-build-runner/issues/110)) | Kieron |
+| **identity delegated admin** (…1784) | The organization's sign-in, nothing else. The old runner, its guardrails and Claude's old user were removed on 2026-12-09 ([#110](https://github.com/stickleprojects/aws-build-runner/issues/110)) | Kieron |
 
 **Signing in to the console:** https://signin.aws.amazon.com → **GitHub** (not root, not an IAM user, not AWS Builder
 ID), then pick the account on the "AWS sign-ins" screen: the **management account** for CloudShell admin work. Region

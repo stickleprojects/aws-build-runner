@@ -6,8 +6,8 @@ Each setting comes from the first of these that has it:
   2. the env file at the repo root   KEY=value lines; git-ignored
   3. GitHub repo variable            gh variable list  (visible to collaborators only); default target only
 
-Two accounts (#17, #98): AWS_TARGET picks which. Unset, the env file is .env.local (the identity account,
-until the move). AWS_TARGET=build-runner reads .env.build-runner.local instead, which may also set
+Two accounts (#17, #98): AWS_TARGET picks which. Unset, the env file is .env.local (since #110, 2026-12-09,
+build-runner's values too; before, the identity account's). AWS_TARGET=build-runner reads .env.build-runner.local instead, which may also set
 AWS_PROFILE. A named target never falls back to the GitHub variables, which hold the default account.
 
   config.py KEY             print one setting (exit 1 if it isn't set anywhere)

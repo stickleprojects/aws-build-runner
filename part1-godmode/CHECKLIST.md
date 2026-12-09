@@ -152,9 +152,11 @@ Limits:
 1. Go to https://signin.aws.amazon.com and choose **GitHub**. There is no root-user sign-in for this
    account; it's in the **kieron-wray-team** organization, and GitHub is the identity. (AWS
    Builder ID is a different thing and doesn't open the account.)
-2. On the **AWS sign-ins** screen, choose **kieron-wray-team identity delegated admin**. That's
-   where Claude's IAM user lives. The session is full admin, through the account's AWS-managed
-   `AccountFullAccessRole`; that is godmode.
+2. On the **AWS sign-ins** screen, choose the account. For admin work in CloudShell today that's the
+   **kieron-wray-team management account**, which reaches build-runner through `OrganizationAccountAccessRole`.
+   (This history was written for **identity delegated admin**, where Claude's IAM user lived until #110 removed
+   it on 2026-12-09.) The session is full admin, through the account's AWS-managed `AccountFullAccessRole`;
+   that is godmode.
 3. Top right, set the region to **Asia Pacific (Sydney)**.
 4. Open **CloudShell** (the `>_` icon, top bar).
 

@@ -55,7 +55,7 @@ In words:
 - **One workload, one account.** Everything lives in the member account **build-runner** in Sydney
   (`ap-southeast-2`). The organization's **management account** sets the outer limits (service control policies,
   an organization-wide budget stop) and is where Kieron does admin work in CloudShell. The **identity account**
-  is for sign-in only; it still holds the old runner until the teardown (#110).
+  is for sign-in only (the old runner was removed on 2026-12-09, #110).
 - **The runner** is event-driven and ephemeral. A GitHub webhook reaches a Lambda function; a second Lambda starts
   one spot EC2 instance per queued job from a pre-baked image; the instance runs exactly one job and terminates
   itself. A five-minute schedule catches anything missed and reaps anything left over. Nothing runs between

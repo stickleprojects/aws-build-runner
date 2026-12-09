@@ -27,7 +27,7 @@ flowchart TB
 | Account | Holds | Changed by |
 |---|---|---|
 | **Management** | The organization, its SCPs, the org-wide budget `org-guardrail-monthly` and its stop, centralized root access | Kieron only, from CloudShell |
-| **Identity** (delegated admin) | The organization's sign-in. Until the teardown (#110): the old runner stacks (schedule off) and Claude's old IAM user | Kieron |
+| **Identity** (delegated admin) | The organization's sign-in, nothing else (the old runner and Claude's old IAM user were removed on 2026-12-09, #110) | Kieron |
 | **build-runner** | The runner, the three guardrail stacks, Claude's IAM user | Claude (within its policy), GitHub Actions after Kieron approves, CloudShell for anything that could widen permissions |
 
 Why build-runner was split out (#17, decided 2026-11-28): the identity account holds the organization's sign-in. A
