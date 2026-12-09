@@ -4,11 +4,11 @@
     guardrails_check.py            check; print a Markdown report; exit 1 if anything differs, 2 if it couldn't run
     guardrails_check.py --json     the same findings as JSON
 
-Checks what bootstrap-budget-stop.sh, bootstrap-github-apply.sh, apply.sh and the runner stack set, against
+Checks what the guardrail stacks (guardrail-stops, guardrail-godmode), apply.sh and the runner stack set, against
 policy.yaml and bootstrap/: both budgets, the budget action, guardrails/budget-stop, the kill switch (its
 settings and reserved executions), the alarms, the SNS wiring, Cost Anomaly Detection, the apply and check
 roles' policies, and the caps on our Lambdas. Each finding names the command that fixes it.
-Where the guardrail stacks exist (build-runner, #17), it also runs CloudFormation drift detection on guardrail-claude,
+It also runs CloudFormation drift detection on guardrail-claude,
 guardrail-stops and guardrail-godmode (#102): anything changed or deleted outside the stack is a finding.
 
 Runs in the guardrails-check workflow as godmode/aws-build-runner-guardrails-check, or as an admin. The
@@ -34,8 +34,10 @@ APPLY_ROLE = "aws-build-runner-apply"
 CHECK_ROLE = "aws-build-runner-guardrails-check"
 GUARD_ROLE = "aws-build-runner-guardrails"
 # What fixes each kind of drift. Each command is complete (see CHECKLIST.md for CloudShell's settings).
-FIX_BOOTSTRAP = "run the guardrails workflow (bootstrap-budget-stop.sh)"
-FIX_GITHUB = "rerun bootstrap-github-apply.sh in CloudShell"
+# guardrail-stops: the workflow's change set applies a changed template; drift on an unchanged one is FIX_DRIFT's.
+FIX_BOOTSTRAP = "run the guardrails workflow (a change set on guardrail-stops)"
+# guardrail-godmode changes only from CloudShell, since it could widen permissions.
+FIX_GITHUB = "rerun setup-build-runner-admin.sh in CloudShell (the stack guardrail-godmode)"
 FIX_APPLY = "run the apply workflow (action apply)"
 FIX_STACK = "Claude reruns part2-runner/stack/deploy.sh"
 # A change set only compares templates, so redeploying an unchanged template doesn't undo drift.
@@ -144,7 +146,7 @@ def compare(exp: dict, live: dict) -> list[dict]:
                 fix = "it has fired: lifting it is Kieron's call (Budgets → Actions)" if k == "status" else FIX_BOOTSTRAP
                 differ(f"budget stop action {k}", got[k], want[k], fix)
 
-    # These could widen permissions, so only CloudShell sets them (bootstrap-github-apply.sh), 2026-11-27.
+    # These could widen permissions, so only CloudShell sets them (guardrail-godmode), 2026-11-27.
     if not same(live.get("stop_policy"), exp["stop_policy"]):
         differ("policy guardrails/budget-stop", "differs from bootstrap/budget-stop-policy.json", "the same", FIX_GITHUB)
     if not same(live.get("boundary"), exp["boundary"]):

@@ -4,7 +4,7 @@
 # (label guardrails-drift), assigned to Kieron, with what differs and the command that fixes it. It closes
 # the issue once everything matches again. It changes nothing in AWS.
 #
-# Read-only in AWS: OIDC as godmode/aws-build-runner-guardrails-check (bootstrap-github-apply.sh), which
+# Read-only in AWS: OIDC as godmode/aws-build-runner-guardrails-check (the stack guardrail-godmode), which
 # only the "guardrails-check" environment on main can assume. Account details are environment secrets
 # (masked in logs), and the report replaces the account id with <account>, as the issue is public.
 name: guardrails-check

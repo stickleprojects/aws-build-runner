@@ -47,7 +47,7 @@ if ! status="$(aws cloudformation describe-stacks --stack-name "$stack" --query 
     echo "${stack}: not in this account"
     case "$action" in
       exists) exit 1 ;;
-      preview) echo "No \`${stack}\` in this account: nothing to preview; the run uses the script instead." | summary; exit 0 ;;
+      preview) echo "No \`${stack}\` in this account: nothing to preview, and the run will refuse (set it up with setup-build-runner-admin.sh)." | summary; exit 0 ;;
       apply) echo "Refusing: there's no ${stack} here to change." >&2; exit 1 ;;
     esac
   fi

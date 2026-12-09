@@ -90,7 +90,7 @@ Not everything is CloudFormation. Each exception has a reason:
 | Claude's access key | `make-claude-access-key.sh` (CloudShell) | A stack that made it would hold the secret in its outputs; the key is printed once and never stored |
 | Account settings (EBS encryption by default, block public AMIs and snapshots, S3 account public access block) | `apply.sh` | No CloudFormation resource type for most of them when this was built; Terraform has resources for all of them |
 | The account, the OU, the SCPs, the org budget and its stop | `bootstrap-build-runner-account.sh`, `bootstrap-org-*.sh` (CloudShell, management account) | They live in the management account. A stack there would need StackSets or a separate pipeline with organization-admin rights, and we keep those out of pipelines |
-| The old identity account's guardrails | `bootstrap-budget-stop.sh`, `bootstrap-github-apply.sh` | History: the first account was built with scripts. They go after the teardown (#109, #110) |
+| The old identity account's guardrails | `bootstrap-budget-stop.sh`, `bootstrap-github-apply.sh` (retired) | History: the first account was built with scripts. They were removed in #109, after the teardown (#110) |
 
 Every script is **idempotent**: it reads what exists and creates or corrects only what's missing, so a rerun is safe.
 That's the property a declarative tool gives you for free, rebuilt by hand. The project's goal is that one command

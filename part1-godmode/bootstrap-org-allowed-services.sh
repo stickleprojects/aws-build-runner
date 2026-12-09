@@ -14,7 +14,7 @@
 # FullAWSAccess at Root alone is enough. It stays on the OUs and accounts. AWS's AdvancedModeRegionRestriction
 # SCP stays attached too. SCPs never apply to the management account, so this can always be undone there; the
 # script ends by printing the exact commands. tests/test_region_lock.py checks every AWS call our code makes is
-# allowed. Idempotent. The kill switch sweeps Sydney only (bootstrap-budget-stop.sh, via the guardrails workflow).
+# allowed. Idempotent. The kill switch sweeps Sydney only (guardrail-stops, via the guardrails workflow).
 set -euo pipefail
 cd "$(dirname "$0")"
 
