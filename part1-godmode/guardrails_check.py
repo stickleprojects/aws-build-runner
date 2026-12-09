@@ -95,8 +95,18 @@ def expected(policy: dict, template: str, account: str, user: str) -> dict:
 
 # ---------------------------------------------------------------------------- comparing (pure, tested offline)
 
+def iam_normal(doc):
+    """A policy document as IAM stores it: IAM returns a one-item list (["x"]) as the item alone ("x"), so a repo
+    document with a one-item list must still match (2026-12-09: the apply role's trust, after #167 narrowed it)."""
+    if isinstance(doc, dict):
+        return {k: iam_normal(v) for k, v in doc.items()}
+    if isinstance(doc, list):
+        return iam_normal(doc[0]) if len(doc) == 1 else [iam_normal(v) for v in doc]
+    return doc
+
+
 def same(a, b) -> bool:
-    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    return json.dumps(iam_normal(a), sort_keys=True) == json.dumps(iam_normal(b), sort_keys=True)
 
 
 def compare(exp: dict, live: dict) -> list[dict]:

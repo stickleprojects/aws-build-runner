@@ -147,6 +147,16 @@ r = copy.deepcopy(live_matching()["apply_role"]); r["policy"]["Statement"].appen
 f = drift(apply_role=r)
 check("2026-11-27: the apply role out of step with bootstrap/: drift, fixed from CloudShell (guardrail-godmode)",
       any("aws-build-runner-apply policy" in x["what"] and x["fix"] == gc.FIX_GITHUB for x in f), f)
+# 2026-12-09: IAM returns a one-item list as the item alone; after #167 the apply role's trust named one environment,
+# and the check called the live role drift although it matched the repo.
+r = copy.deepcopy(live_matching()["apply_role"])
+cond = r["trust"]["Statement"][0]["Condition"]["StringEquals"]
+key = "token.actions.githubusercontent.com:sub"
+cond[key] = cond[key][0] if isinstance(cond[key], list) and len(cond[key]) == 1 else cond[key]
+check("2026-12-09: a one-item list stored by IAM as its item: no drift", drift(apply_role=r) == [], drift(apply_role=r))
+check("a one-item list against a different item: still drift", not gc.same({"a": ["x"]}, {"a": "y"}))
+check("a two-item list against one of its items: still drift (a trust narrowed or widened)",
+      not gc.same({"a": ["x", "y"]}, {"a": "x"}))
 f = drift(guard_role=None)
 check("the guardrails role missing: drift, fixed from CloudShell (guardrail-godmode)",
       any(x["what"].endswith("aws-build-runner-guardrails") and x["fix"] == gc.FIX_GITHUB for x in f), f)
