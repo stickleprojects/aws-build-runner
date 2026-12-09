@@ -247,7 +247,7 @@ cost_boundary:
   max_kept_amis: 3              # runner images kept, with their snapshots
   max_root_volume_gib: 30       # gp3, deleted with the instance
   max_egress_kbps: 6250         # what one job may send out, KiB/s (≈50 Mbps; now 2500, ≈20 Mbps)
-  cost_explorer_only_in: [part1-godmode/bootstrap-budget-stop.sh]   # its API is US$0.01 a call: nothing scheduled
+  cost_explorer_only_in: [part1-godmode/bootstrap-budget-stop.sh, part1-godmode/teardown-identity-account.sh]   # US$0.01 a call: manual admin runs only, nothing scheduled
 
 # Applied by apply.sh (godmode), outside the policy. Claude can't change them.
 account_settings:
