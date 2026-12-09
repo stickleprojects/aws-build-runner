@@ -96,3 +96,38 @@ kill_switch_reserve() {
   # shellcheck disable=SC2034  # RESERVE is read by the caller
   if (( UNRESERVED + current - 2 >= 100 )); then RESERVE=true; else RESERVE=false; fi
 }
+
+# delete_role NAME: delete an IAM role and what blocks its deletion (instance profiles, inline and attached
+# policies). A role that isn't there is skipped.
+delete_role() {
+  local r="$1" p a
+  aws iam get-role --role-name "$r" >/dev/null 2>&1 || { echo "role ${r}: not there"; return 0; }
+  for p in $(aws iam list-instance-profiles-for-role --role-name "$r" --query 'InstanceProfiles[].InstanceProfileName' --output text); do
+    aws iam remove-role-from-instance-profile --instance-profile-name "$p" --role-name "$r"
+    aws iam delete-instance-profile --instance-profile-name "$p"
+  done
+  for p in $(aws iam list-role-policies --role-name "$r" --query 'PolicyNames[]' --output text); do
+    aws iam delete-role-policy --role-name "$r" --policy-name "$p"
+  done
+  for a in $(aws iam list-attached-role-policies --role-name "$r" --query 'AttachedPolicies[].PolicyArn' --output text); do
+    aws iam detach-role-policy --role-name "$r" --policy-arn "$a"
+  done
+  aws iam delete-role --role-name "$r"
+  echo "deleted role ${r}"
+}
+
+# delete_local_policy ARN: delete a customer-managed policy: detach it everywhere, delete its old versions, then it.
+delete_local_policy() {
+  local arn="$1" u g r v
+  read -r -a u <<<"$(aws iam list-entities-for-policy --policy-arn "$arn" --query 'PolicyUsers[].UserName' --output text)"
+  read -r -a g <<<"$(aws iam list-entities-for-policy --policy-arn "$arn" --query 'PolicyGroups[].GroupName' --output text)"
+  read -r -a r <<<"$(aws iam list-entities-for-policy --policy-arn "$arn" --query 'PolicyRoles[].RoleName' --output text)"
+  for v in "${u[@]}"; do aws iam detach-user-policy --user-name "$v" --policy-arn "$arn"; done
+  for v in "${g[@]}"; do aws iam detach-group-policy --group-name "$v" --policy-arn "$arn"; done
+  for v in "${r[@]}"; do aws iam detach-role-policy --role-name "$v" --policy-arn "$arn"; done
+  for v in $(aws iam list-policy-versions --policy-arn "$arn" --query 'Versions[?!IsDefaultVersion].VersionId' --output text); do
+    aws iam delete-policy-version --policy-arn "$arn" --version-id "$v"
+  done
+  aws iam delete-policy --policy-arn "$arn"
+  echo "deleted policy ${arn##*/}"
+}
