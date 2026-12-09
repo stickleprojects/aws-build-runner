@@ -1,18 +1,21 @@
 # Oolite: onboarding assessments
 
 Two requests so far: [a dev machine for the UI tests](#request-2-a-dev-machine-for-the-ui-tests-2026-12-09) (2026-12-09,
-open) and [CI runners](#request-1-ci-runners-2026-11-25-pilot) (2026-11-25, not now). Prices are US$ estimates for Sydney.
+not now) and [CI runners](#request-1-ci-runners-2026-11-25-pilot) (2026-11-25, not now). Prices are US$ estimates for Sydney.
 **M** = measured, **D** = documented, **G** = guess, as oolite marked them.
 
 ## Request 2: a dev machine for the UI tests (2026-12-09)
 
-Status: **assessed; facts checked by oolite (2026-12-09); waiting for Kieron's decision.** Nothing is built. Facts are from the
+Status: **decided, 2026-12-09: not now, on cost (Kieron).** Facts checked by oolite. Nothing is built. Facts are from the
 oolite session (`oolite-38`) on 2026-12-09, and its spec `tools/oolite-ui-test-framework/docs/aws-machine-spec.md` in the
 oolite repo (not committed). Prices were checked on 2026-12-09: spot from `describe-spot-price-history`, on demand and gp3
 from the AWS price list.
 
 ### Summary
 
+- **Decision: not now (option C, stay on the laptop).** Kieron, 2026-12-09: he can't afford the cost right now.
+  **Revisit if** budget becomes available for an oolite account, or laptop contention makes the UI-test results
+  unreliable enough to block oolite's work. The assessment below stands; re-check the prices first.
 - **The need:** a machine for oolite's UI-test loop: run a test in Docker, read the screenshots and logs, change a
   script, run it again. Today it runs on the laptop, where it queues behind the shared CPU lock, and laptop load is a
   suspect in a flaky result (the same AppImage passed at 16:20 and failed at 16:58 on 9 Dec, M).
@@ -127,7 +130,11 @@ the run in progress is lost. On-demand fallback is about 2.1× spot.
 Rough effort, if approved: a day or two of Claude's work, plus Kieron's approvals and a CloudShell step for the new
 account.
 
-### Decision needed (Kieron)
+### Decision
+
+Kieron, 2026-12-09: **not now, on cost.** Oolite stays on the laptop (option C, US$0). The questions that were open,
+kept for a revisit:
+
 
 1. Go ahead at all? If not, C (laptop) costs nothing.
 2. If yes: an oolite budget in its own account (suggested: US$30 a month for A, typical ≈ US$25), or the small capped
