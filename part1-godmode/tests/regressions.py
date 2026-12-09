@@ -1824,16 +1824,12 @@ def guardrail_stacks_are_protected(stacks=None):
 @rule("2026-11-29 (#115): the protected-resource denies moved from claude-assistant-policy to claude-assistant-iam. "
       "apply.sh wrote claude-assistant-policy first, so for a few seconds Claude's user would have had neither copy, "
       "and could have touched the kill switch, the fast-stop alarms or the guardrail stacks.")
-def protected_denies_never_lapse(rollback_text=None):
+def protected_denies_never_lapse(iam=None):
     import yaml
     problems = []
-    # apply.sh's own policy writes went in #109: the stack guardrail-claude writes them, claude-assistant-iam first
-    # (DependsOn; claude_stack_is_the_generated_policies checks it).
-    # A rollback goes the other way (old claude-assistant-policy holds them), so it restores that one first.
-    rollback = rollback_text if rollback_text is not None else (P1 / "rollback.sh").read_text()
-    if "for name in claude-assistant-policy claude-assistant-iam " not in rollback:
-        problems.append("rollback.sh must restore claude-assistant-policy before claude-assistant-iam")
-    iam = json.loads((P1 / "out" / "claude-assistant-iam.json").read_text())
+    # apply.sh's own policy writes and rollback.sh went in #109 and its follow-up: the stack guardrail-claude writes
+    # the policies, claude-assistant-iam first (DependsOn; claude_stack_is_the_generated_policies checks it).
+    iam = iam if iam is not None else json.loads((P1 / "out" / "claude-assistant-iam.json").read_text())
     n = len(yaml.safe_load((P1 / "policy.yaml").read_text())["protected"]["resources"])
     have = {s["Sid"] for s in iam["Statement"] if s["Effect"] == "Deny" and s["Sid"].startswith("Protected")}
     if have != {f"Protected{i}" for i in range(n)}:

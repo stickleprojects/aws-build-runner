@@ -52,7 +52,7 @@ it can create and delete change sets but never execute one. After your approval,
 from the same commit and executes it only if it does exactly what you saw. Kieron decided on 2026-12-01 that the
 roles get change sets only: no DeleteStack, UpdateStack or termination-protection change, and never a service
 role, so CloudFormation acts with the role's own rights. `apply.sh` then leaves the budgets to `guardrail-stops`.
-**Rollback** there is a revert PR plus apply, and `rollback.sh` refuses. A failed update rolls itself back. The daily
+**Rollback** there is a revert PR plus apply. A failed update rolls itself back. The daily
 guardrails check also runs CloudFormation drift detection on the three stacks.
 
 ## Change process
@@ -106,7 +106,6 @@ Commands for drafting: `python3 -I build-policies.py --draft`, `./verify.py --of
 | [lib.sh](lib.sh) | Shared helpers for apply/rollback: IAM tag values cleaned, deployment status descriptions capped, and the budget stop's roles and the kill switch's reservation for `guardrail-stops` |
 | [stack-change-set.sh](stack-change-set.sh), [change_set.py](change_set.py) | **#102.** `exists`, `preview` (before the approval, the check role) and `apply` (after it) for `guardrail-claude` and `guardrail-stops`: changes only by change set, executed only if it matches the preview. Tested offline by `tests/test_stack_change_set.py` |
 | [tests/regressions.py](tests/regressions.py) | One rule per past mistake, each with what went wrong; runs in CI with `shellcheck` |
-| [rollback.sh](rollback.sh) | **Admin only.** Puts the previous policy versions back, marks the deployment inactive, opens a "revert in git" issue. Refuses where `guardrail-claude` exists (#102): there, revert the PR and apply |
 | [bootstrap-build-runner-account.sh](bootstrap-build-runner-account.sh) | **Godmode, management account, once (#103).** Creates the member account `build-runner` with no root credentials (centralized root access first), puts it in OU `spend-capped`, audits its root user, checks the region lock applies, and requests the Lambda limit of 1,000. Idempotent |
 | [deploy-guardrail-stacks.sh](deploy-guardrail-stacks.sh), [stack_documents.py](stack_documents.py) | **Godmode, management account CloudShell (#104).** Deploys the three guardrail stacks into `build-runner` through `OrganizationAccountAccessRole`. It refuses unless the checkout is `origin/main`, clean and fresh. Access Analyzer validates every IAM document first (`stack_documents.py` fills them in for the account), and each stack gets termination protection. `StopRoles` is the `budget_stop` roles that exist, and the kill switch reserves 2 executions once Lambda leaves 100 unreserved. Idempotent: rerun after a stack change, or after #106 so the stop covers the runner's roles. Tested offline by `tests/test_deploy_guardrail_stacks.py` |
 | [make-claude-access-key.sh](make-claude-access-key.sh) | **Godmode, management account CloudShell (#105).** The access key for Claude's user in `build-runner`, the one secret no stack holds. Only for the user `guardrail-claude` made, and only when it has no key, so a rerun never makes a second; with one there it lists them, and `--delete ID` removes one. Prints the key once, for `aws configure --profile build-runner` on the laptop; writes no file. Tested offline by `tests/test_make_claude_access_key.py` |
@@ -128,7 +127,7 @@ One command per step, each idempotent, so the account can be rebuilt from nothin
 | 2 | Kieron, laptop terminal of his own | `aws configure --profile build-runner` with the two values step 1 printed, only when it made a new key |
 | 3 | Claude, laptop | `part2-runner/move/setup-build-runner.sh`: parameters, artifacts, image, runner stack (schedule off), pipeline roles, job records (#106), with each step's time. `--image` rebakes the image alone |
 | 4 | CloudShell, management account | step 1's command again, so the budget stop covers the runner's roles |
-| 5 | Kieron, laptop terminal of his own | `part1-godmode/set-github-secrets.sh`: the secrets of the `aws`, `aws-rollback`, `guardrails` and `guardrails-check` environments, read from what is live in build-runner, then a guardrails-check run (#105). `--dry-run` first shows them. At the cut-over (#107), `--runner` adds `ami`, `usage` and `curfew` |
+| 5 | Kieron, laptop terminal of his own | `part1-godmode/set-github-secrets.sh`: the secrets of the `aws`, `guardrails` and `guardrails-check` environments, read from what is live in build-runner, then a guardrails-check run (#105). `--dry-run` first shows them. At the cut-over (#107), `--runner` adds `ami`, `usage` and `curfew` |
 
 Tearing it down (the rebuild test, #121), the other way round: Claude runs `part2-runner/move/teardown-build-runner.sh
 --delete-runner`, then Kieron runs `cd ~/aws-build-runner && git pull && part1-godmode/teardown-build-runner-admin.sh

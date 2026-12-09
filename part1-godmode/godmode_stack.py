@@ -46,7 +46,7 @@ OIDC_THUMBPRINTS = ["6938fd4d98bab03faadb97b34396831e3780aea1", "1c58a3a8518e875
 # logical id: (role name, trust file, policy file, inline policy name, description)
 PIPELINE_ROLES = {
     "ApplyRole": ("aws-build-runner-apply", "apply-role-trust.json", "apply-role-policy.json", "apply-and-rollback",
-                  "GitHub Actions apply/rollback for stickleprojects/aws-build-runner (approved runs only)"),
+                  "GitHub Actions apply for stickleprojects/aws-build-runner (approved runs only)"),
     "GuardrailsCheckRole": ("aws-build-runner-guardrails-check", "guardrails-check-role-trust.json",
                             "guardrails-check-role-policy.json", "guardrails-check",
                             "GitHub Actions guardrails-check for stickleprojects/aws-build-runner (read-only)"),

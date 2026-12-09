@@ -6,6 +6,7 @@ rule godmode_stack_is_the_bootstrap_files catches each way it could drift from t
 """
 import copy
 import importlib.util
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -143,11 +144,10 @@ for bad in (["build-godmode"], ["guardrail-godmode", "build-guardrails"], ["godm
 check("guardrail_stacks_are_protected passes on today's stacks", reg.guardrail_stacks_are_protected() == [],
       reg.guardrail_stacks_are_protected())
 
-rollback_text = (P1 / "rollback.sh").read_text()
-old_order = rollback_text.replace("for name in claude-assistant-policy claude-assistant-iam ",
-                                  "for name in claude-assistant-iam claude-assistant-policy ")
-check("rule catches: rollback.sh restoring the IAM document before the policy (#115)",
-      any("rollback.sh must restore" in p for p in reg.protected_denies_never_lapse(old_order)), old_order[-300:])
+iam_doc = json.loads((P1 / "out" / "claude-assistant-iam.json").read_text())
+iam_doc["Statement"] = [s for s in iam_doc["Statement"] if s.get("Sid") != "Protected0"]
+check("rule catches: claude-assistant-iam missing a protected deny (#115)",
+      any("doesn't carry every protected deny" in p for p in reg.protected_denies_never_lapse(iam_doc)))
 check("protected_denies_never_lapse passes today", reg.protected_denies_never_lapse() == [], reg.protected_denies_never_lapse())
 
 print(f"\n{'all passed' if not failed else f'{failed} failed'}")

@@ -35,9 +35,8 @@ def event(name, source="iam.amazonaws.com", err=None, msg=None, read_only=False,
     return e
 
 
-# Which sessions a run signed in as (apply.yml: github-${action}-${run_id}; guardrails.yml: github-guardrails-${run_id}).
-check("an apply run: its apply and rollback sessions", ra.sessions_for("apply", "123") ==
-      ["github-apply-123", "github-rollback-123"], ra.sessions_for("apply", "123"))
+# Which sessions a run signed in as (apply.yml: github-apply-${run_id}; guardrails.yml: github-guardrails-${run_id}).
+check("an apply run: its one session", ra.sessions_for("apply", "123") == ["github-apply-123"], ra.sessions_for("apply", "123"))
 check("a guardrails run: its one session", ra.sessions_for("guardrails", "9") == ["github-guardrails-9"])
 for wf, rid in (("ami", "1"), ("apply", "12a"), ("apply", ""), ("guardrails", "1 --x")):
     try:
@@ -45,7 +44,7 @@ for wf, rid in (("ami", "1"), ("apply", "12a"), ("apply", ""), ("guardrails", "1
         check(f"refuses workflow {wf!r} run {rid!r}", False, "accepted")
     except ValueError:
         check(f"refuses workflow {wf!r} run {rid!r}", True)
-for f, pattern in (("apply.yml", "role-session-name: github-${{ inputs.action }}-${{ github.run_id }}"),
+for f, pattern in (("apply.yml", "role-session-name: github-apply-${{ github.run_id }}"),
                    ("guardrails.yml", "role-session-name: github-guardrails-${{ github.run_id }}")):
     check(f"{f} still signs in with the session name the audit looks up", pattern in
           (ROOT / ".github" / "workflows" / f).read_text())
