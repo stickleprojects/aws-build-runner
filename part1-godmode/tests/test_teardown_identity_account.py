@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / "teardown-identity-account.sh"
-ACCT, MGMT, USER = "333333333333", "111111111111", "claude-old-user"
+ACCT, MGMT, USER = "222222222222", "111111111111", "claude-old-user"
 POL = f"arn:aws:iam::{ACCT}:policy/"
 failed = 0
 
@@ -33,7 +33,7 @@ with open(os.environ["CALLS"], "a") as f:
 cmd = " ".join(a[:2])
 def val(flag): return a[a.index(flag) + 1] if flag in a else ""
 def out(x): print("\t".join(x) if isinstance(x, list) else x)
-if cmd == "sts get-caller-identity": out([s["acct"], s["caller"]])
+if cmd == "sts get-caller-identity": out(s["acct"] if val("--query") == "Account" else s["caller"])
 elif cmd == "organizations describe-organization": out(s["mgmt"])
 elif cmd == "cloudformation list-stacks": out([x for x in s["stacks"] if x.startswith("guardrail-")])
 elif cmd == "cloudformation describe-stacks": sys.exit(0 if val("--stack-name") in s["stacks"] else 254)
@@ -135,7 +135,7 @@ check("the OIDC provider stays when a role left still trusts it",
 rc, out, calls = run({"stacks": ["guardrail-stops", "guardrail-claude"]}, ["--delete"])
 check("refuses in an account with guardrail stacks (build-runner, the live one), before any change",
       rc != 0 and not changes(calls) and "build-runner" in out, out)
-rc, out, calls = run({"acct": "444444444444"}, ["--delete"])
+rc, out, calls = run({"acct": "999999999999"}, ["--delete"])
 check("refuses when the credentials aren't in AWS_ACCOUNT_ID", rc != 0 and not changes(calls), out)
 rc, out, calls = run({"caller": f"arn:aws:iam::{ACCT}:user/{USER}"}, ["--delete"])
 check("refuses as Claude's user", rc != 0 and not changes(calls) and "Claude's user" in out, out)

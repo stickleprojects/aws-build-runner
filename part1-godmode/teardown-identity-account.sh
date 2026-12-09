@@ -58,7 +58,8 @@ echo "main @ ${commit}"
 echo "== 2. this is the identity account"
 ACCOUNT_ID="$(python3 -I config.py AWS_ACCOUNT_ID)"
 USER_NAME="$(python3 -I config.py AWS_CLAUDE_USER)"
-read -r have caller <<<"$(aws sts get-caller-identity --query '[Account,Arn]' --output text)"
+have="$(aws sts get-caller-identity --query Account --output text)"
+caller="$(aws sts get-caller-identity --query Arn --output text)"
 [[ "$have" == "$ACCOUNT_ID" ]] \
   || { echo "Refusing: these credentials are in account …${have: -4}, not AWS_ACCOUNT_ID …${ACCOUNT_ID: -4}." >&2; exit 1; }
 [[ "$caller" != *":user/${USER_NAME}" ]] \
