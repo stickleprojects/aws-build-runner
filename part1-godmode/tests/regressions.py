@@ -2325,6 +2325,24 @@ def job_diagnosis_judges_memory_by_pressure_not_peak():
     return []
 
 
+@rule("2026-12-09 (#167): the apply role's trust went from two GitHub environments to one. IAM returns a one-item "
+      "list as the item alone, and guardrails_check.py compared JSON text, so it reported the live role as drift "
+      "although it matched the repo, and asked Kieron to rerun CloudShell for nothing.")
+def drift_check_reads_documents_as_iam_stores_them(gc=None):
+    if gc is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("gc_iam", P1 / "guardrails_check.py")
+        gc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gc)
+    problems = []
+    repo = {"Condition": {"StringEquals": {"sub": ["repo:o/r:environment:aws"]}}}
+    live = {"Condition": {"StringEquals": {"sub": "repo:o/r:environment:aws"}}}
+    if not gc.same(repo, live):
+        problems.append("guardrails_check.same() calls a one-item list and IAM's stored item different")
+    if gc.same({"sub": ["a", "b"]}, {"sub": "a"}):
+        problems.append("guardrails_check.same() no longer sees a trust narrowed from two items to one")
+    return problems
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}
