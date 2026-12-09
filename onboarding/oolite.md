@@ -135,7 +135,6 @@ account.
 Kieron, 2026-12-09: **not now, on cost.** Oolite stays on the laptop (option C, US$0). The questions that were open,
 kept for a revisit:
 
-
 1. Go ahead at all? If not, C (laptop) costs nothing.
 2. If yes: an oolite budget in its own account (suggested: US$30 a month for A, typical ≈ US$25), or the small capped
    version inside today's limits (≈ US$14, at the risk of tripping the shared stop in a busy month).
