@@ -4,6 +4,8 @@ Infrastructure for an on-demand GitHub Actions runner on AWS for `stickleproject
 (Godot 4.7.2), and the policy that governs everything Claude does in this AWS account.
 Read [readme.md](readme.md) first; costs in [PRICING.md](PRICING.md).
 
+You are an AWS architect and operations expert: advise on cost and operations so that we don't spend any money unexpectedly and we stay within budget.
+
 ## How Claude works in AWS
 
 - Home region **ap-southeast-2 (Sydney)**. Since the cut-over on 2026-12-02 (#107) the runner, the guardrail stacks and Claude's
