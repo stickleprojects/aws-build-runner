@@ -54,7 +54,7 @@ elif cmd == "ec2 describe-security-groups": print(s.get("sg", "None"))
 '''
 # Deleting the stacks also deletes the parameters they own (stack_params), as CloudFormation does.
 FAKE_DEPLOY = r'''#!/usr/bin/env bash
-echo "deploy.sh $*" >> "$CALLS"
+echo "deploy.sh $* target=${AWS_TARGET:-default} profile=${AWS_PROFILE:-default}" >> "$CALLS"
 [[ "$*" == "--delete" ]] && python3 -I -c '
 import json, os
 p = os.environ["SCENARIO"]; s = json.load(open(p))
@@ -64,7 +64,7 @@ exit 0
 '''
 
 
-def run(scenario, args=()):
+def run(scenario, args=(), env_local=None, shell_profile="default"):
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         for rel in ("part2-runner/move/teardown-build-runner.sh", "part2-runner/lib/account.sh", "part1-godmode/config.py"):
@@ -75,6 +75,8 @@ def run(scenario, args=()):
         (d / "part2-runner/stack/deploy.sh").chmod(0o755)
         (d / ".env.build-runner.local").write_text(f"AWS_ACCOUNT_ID={ACCT}\nAWS_CLAUDE_USER=claude-test-user\n"
                                                    "AWS_PROFILE=build-runner\n")
+        (d / ".env.local").write_text(env_local if env_local is not None
+                                      else f"AWS_ACCOUNT_ID={OTHER}\nAWS_CLAUDE_USER=claude-old-user\n")
         (d / "aws").write_text(FAKE_AWS)
         (d / "aws").chmod(0o755)
         sc = {"profiles": {"build-runner": ACCT, "default": OTHER}, "images": ["ami-1"],
@@ -85,7 +87,7 @@ def run(scenario, args=()):
         calls = d / "calls.log"
         calls.touch()
         e = {"PATH": f"{d}:{os.environ['PATH']}", "HOME": os.environ.get("HOME", "/tmp"),
-             "SCENARIO": str(d / "scenario.json"), "CALLS": str(calls), "AWS_PROFILE": "default"}
+             "SCENARIO": str(d / "scenario.json"), "CALLS": str(calls), "AWS_PROFILE": shell_profile}
         r = subprocess.run(["bash", str(d / "part2-runner/move/teardown-build-runner.sh"), *args],
                            capture_output=True, text=True, env=e)
         return r.returncode, r.stdout + r.stderr, calls.read_text().splitlines()
@@ -103,7 +105,8 @@ rc, out, calls = run({}, ["--delete-runner"])
 check("--delete-runner succeeds", rc == 0, out)
 check("it uses the build-runner profile even when the shell had another",
       all(c.startswith("build-runner ") for c in calls if not c.startswith("deploy.sh")), calls)
-check("the stacks go first, through deploy.sh --delete", changes(calls) and changes(calls)[0] == "deploy.sh --delete", calls)
+check("the stacks go first, through deploy.sh --delete, in build-runner",
+      changes(calls) and changes(calls)[0] == "deploy.sh --delete target=build-runner profile=build-runner", calls)
 check("the image is deregistered and its snapshot deleted",
       any("deregister-image --image-id ami-1" in c for c in calls) and any("delete-snapshot --snapshot-id snap-1" in c for c in calls), calls)
 check("each role loses its profile and inline policy, then is deleted",
@@ -130,6 +133,31 @@ rc, out, calls = run({"profiles": {"build-runner": OTHER, "default": OTHER}}, ["
 check("refuses when the build-runner profile is in another account", rc != 0 and not changes(calls), out)
 rc, out, calls = run({"schedule": "DISABLED", "images": [], "roles": [], "params": [], "sg": "None"}, ["--delete-runner"])
 check("a rerun with nothing left succeeds", rc == 0, out)
+
+# --identity: the old runner left in the identity account after the move (#110).
+rc, out, calls = run({"profiles": {"build-runner": ACCT, "default": OTHER}}, ["--identity"], shell_profile="build-runner")
+check("--identity without --delete-runner changes nothing, and says how to go ahead",
+      rc == 0 and not changes(calls) and "--identity --delete-runner" in out, out)
+rc, out, calls = run({"profiles": {"build-runner": ACCT, "default": OTHER}}, ["--identity", "--delete-runner"],
+                     shell_profile="build-runner")
+check("--identity --delete-runner succeeds", rc == 0 and "CloudShell" in out, out)
+check("--identity uses the default profile even when the shell had build-runner's",
+      calls and all(c.startswith("default ") for c in calls if not c.startswith("deploy.sh")), calls)
+check("--identity deletes the stacks in the default target, not build-runner",
+      changes(calls) and changes(calls)[0] == "deploy.sh --delete target=default profile=default", calls)
+check("--identity removes the images with their snapshots",
+      any("deregister-image --image-id ami-1" in c for c in calls) and any("delete-snapshot --snapshot-id snap-1" in c for c in calls), calls)
+rc, out, calls = run({"profiles": {"build-runner": ACCT, "default": ACCT}}, ["--identity", "--delete-runner"],
+                     env_local=f"AWS_ACCOUNT_ID={ACCT}\nAWS_CLAUDE_USER=claude-test-user\n")
+check("--identity refuses when .env.local names the build-runner account (the live runner), before any AWS call",
+      rc != 0 and not calls and "live" in out, out)
+rc, out, calls = run({"profiles": {"build-runner": ACCT, "default": ACCT}}, ["--identity", "--delete-runner"])
+check("--identity refuses when the default profile is in build-runner, not the identity account",
+      rc != 0 and not changes(calls), out)
+rc, out, calls = run({"schedule": "ENABLED"}, ["--identity", "--delete-runner"])
+check("--identity refuses when the old runner's schedule is ENABLED", rc != 0 and not changes(calls), out)
+rc, out, calls = run({}, ["--delete-runnr"])
+check("an unknown argument is refused", rc != 0 and not calls and "usage" in out, out)
 
 print("\nall passed" if not failed else f"\n{failed} FAILED")
 raise SystemExit(1 if failed else 0)

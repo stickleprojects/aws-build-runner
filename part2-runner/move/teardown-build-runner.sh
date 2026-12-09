@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# Tears down Claude's half of the build-runner account, for the rebuild test (#121). As Claude's IAM user, on the
-# laptop. The reverse of setup-build-runner.sh; Kieron's teardown-build-runner-admin.sh comes after it.
+# Tears down Claude's half of a runner, as Claude's IAM user, on the laptop. The reverse of setup-build-runner.sh.
+# Two uses:
+#   - the build-runner account, for the rebuild test (#121); Kieron's teardown-build-runner-admin.sh comes after it
+#   - with --identity, the old runner left in the identity account after the move (#110); Kieron's CloudShell
+#     teardown of the guardrails and Claude's old user there comes after it
 #
-#   part2-runner/move/teardown-build-runner.sh                  say what it would delete; change nothing
-#   part2-runner/move/teardown-build-runner.sh --delete-runner  delete it
+#   part2-runner/move/teardown-build-runner.sh [--identity]                  say what it would delete; change nothing
+#   part2-runner/move/teardown-build-runner.sh [--identity] --delete-runner  delete it
 #
-# Only ever in build-runner (AWS_TARGET is fixed here, and require_account checks the credentials), and never while
-# that runner is live: it refuses if the reconcile schedule there is ENABLED or an instance is running. In order:
+# The account is fixed here (AWS_TARGET build-runner, or with --identity the default target, .env.local, and the
+# default profile), and require_account checks the credentials. With --identity it also refuses when .env.local
+# names the build-runner account, so it can never take the live runner. Never while the runner it deletes is live:
+# it refuses if the reconcile schedule there is ENABLED or an instance is running. In order:
 #   1. stacks build-runner and build-runner-artifacts (deploy.sh --delete, which empties the bucket)
 #   2. every image this account owns, and its snapshots
 #   3. the roles and instance profiles the scripts make outside the stacks: build-runner-instance, -bake, -ami-ci,
@@ -14,22 +19,35 @@
 #   4. the bake security group
 #   5. SSM /build/*: the copied GitHub App, webhook and Telegram values (the rebuild copies them again) and the
 #      image records
-# The guardrails stay until Kieron's half. Free; it stops the snapshot's ~US$0.60-0.80 a month.
+# The guardrails stay, for Kieron's half. Free; it stops each snapshot's ~US$0.60-0.80 a month.
 set -Eeuo pipefail
-export AWS_TARGET=build-runner
-eval "$(python3 -I "$(dirname "$0")/../../part1-godmode/config.py" --env)"   # AWS_TARGET and its profile
+go=false
+identity=false
+for arg in "$@"; do
+  case "$arg" in
+    --delete-runner) go=true ;;
+    --identity) identity=true ;;
+    *) echo "usage: $0 [--identity] [--delete-runner]" >&2; exit 1 ;;
+  esac
+done
+config="$(dirname "$0")/../../part1-godmode/config.py"
+live_account="$(AWS_TARGET=build-runner python3 -I "$config" AWS_ACCOUNT_ID)"
+if [[ "$identity" == true ]]; then
+  unset AWS_TARGET   # the default target: .env.local, the identity account
+  # .env.local pointing at build-runner would make this delete the live runner (#110).
+  [[ "$(python3 -I "$config" AWS_ACCOUNT_ID)" != "$live_account" ]] \
+    || { echo "Refusing: .env.local names the build-runner account, whose runner is live; --identity is for the old one." >&2; exit 1; }
+else
+  export AWS_TARGET=build-runner
+fi
+eval "$(python3 -I "$config" --env)"   # AWS_TARGET and its profile
 # shellcheck source=../lib/account.sh
-. "$(dirname "$0")/../lib/account.sh" && require_account   # build-runner only: never the identity account's live runner
+. "$(dirname "$0")/../lib/account.sh" && require_account   # the credentials must be in that account
 cd "$(dirname "$0")/.."
 export AWS_REGION=ap-southeast-2
 ROLES=(build-runner-instance build-runner-bake build-runner-ami-ci build-runner-usage build-runner-curfew)
 SG_NAME=build-runner-bake
-go=false
-case "${1:-}" in
-  "") ;;
-  --delete-runner) go=true ;;
-  *) echo "usage: $0 [--delete-runner]" >&2; exit 1 ;;
-esac
+flags=""; [[ "$identity" == true ]] && flags=" --identity"
 
 echo "== 0. this runner isn't live"
 if out="$(aws scheduler get-schedule --name build-runner-reconcile --query State --output text 2>&1)"; then
@@ -49,7 +67,7 @@ roles=(); for r in "${ROLES[@]}"; do aws iam get-role --role-name "$r" >/dev/nul
 if [[ "$go" != true ]]; then
   echo "Would delete: stacks build-runner, build-runner-artifacts; images: ${images:-none};"
   echo "  roles: ${roles[*]:-none}; security group ${SG_NAME}; parameters: ${params:-none}."
-  echo "Nothing changed. To go ahead: $0 --delete-runner"
+  echo "Nothing changed. To go ahead: $0${flags} --delete-runner"
   exit 0
 fi
 
@@ -92,4 +110,8 @@ params="$(aws ssm describe-parameters --parameter-filters Key=Name,Option=Begins
 for p in $params; do aws ssm delete-parameter --name "$p"; echo "deleted ${p}"; done
 [[ -n "$params" ]] || echo "none left"
 
-echo "Done. Kieron's half next: part1-godmode/teardown-build-runner-admin.sh --delete-guardrails"
+if [[ "$identity" == true ]]; then
+  echo "Done. Kieron's half next, in CloudShell: the identity account's guardrails, godmode roles and Claude's old user (#110)."
+else
+  echo "Done. Kieron's half next: part1-godmode/teardown-build-runner-admin.sh --delete-guardrails"
+fi
