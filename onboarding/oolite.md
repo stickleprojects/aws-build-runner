@@ -6,7 +6,7 @@ open) and [CI runners](#request-1-ci-runners-2026-11-25-pilot) (2026-11-25, not 
 
 ## Request 2: a dev machine for the UI tests (2026-12-09)
 
-Status: **assessed, waiting for oolite to check the facts, then Kieron's decision.** Nothing is built. Facts are from the
+Status: **assessed; facts checked by oolite (2026-12-09); waiting for Kieron's decision.** Nothing is built. Facts are from the
 oolite session (`oolite-38`) on 2026-12-09, and its spec `tools/oolite-ui-test-framework/docs/aws-machine-spec.md` in the
 oolite repo (not committed). Prices were checked on 2026-12-09: spot from `describe-spot-price-history`, on demand and gp3
 from the AWS price list.
@@ -24,15 +24,15 @@ from the AWS price list.
 - **It doesn't fit under today's limits.** The account runs at ≈ US$13 a month (December so far: US$3.90 usage in 9
   days), leaving ≈ US$16 under the US$29 stop in a typical month and ≈ US$4 in a busy one. Every useful size goes past
   the stop, and the typical case goes past the US$35 ceiling. So the decision is Kieron's: a separate oolite budget,
-  the small capped version below (≈ US$11 a month, which fits only a quiet month), or not now.
+  the small capped version below (≈ US$14 a month, which fits only a quiet month, and isn't fit for timing work), or not now.
 
 ### What oolite needs
 
 | Item | Answer |
 |---|---|
 | Who drives it | The oolite Claude session; Kieron starts and reviews (M) |
-| Work | UI tests: 23 desktop environments run one after another in Docker, software-rendered (Mesa llvmpipe), no display, GPU or audio (M). Framework unit tests: 609 in 1 min 44 s (M). Occasional Rust builds (libdecor-rs, ≈ 1 min, M), AppImage repacks, game builds (rarer; clean and incremental times unknown) |
-| Volume | 9 Dec: about 30 heavy runs of 2–11 min (M). A typical week: 2–4 h on a working day, plus an occasional full-matrix run of ≈ 4 h on the laptop (G) |
+| Work | UI tests: 23 desktop environments run one after another in Docker, software-rendered (Mesa llvmpipe), no display, GPU or audio (M). Framework unit tests: 616 in 1 min 44 s (M). Occasional Rust builds (libdecor-rs, ≈ 1 min, M), AppImage repacks, game builds (rarer; clean and incremental times unknown) |
+| Volume | 9 Dec: about 30 heavy runs of 2–11 min, ≈ 5–6 h of box time, an unusually heavy day (M). Usually 2–4 h on a working day, ≈ 40–80 h a month, plus occasional full-matrix runs of ≈ 4 h on the laptop (G) |
 | Speed on the laptop | One environment, 3 runs: 10 min 40 s on an i7-8565U, 4 cores and 8 threads (M). Full matrix ≈ 4 h (G, extrapolated) |
 | CPU and memory | CPU-bound; at least 4 vCPU with AVX2, 8 or more preferred. 16 GB is enough for one environment at a time (M) |
 | Root and Docker | Docker is required. Root only to install Docker and load the `udmabuf` module; day to day the docker group (G) |
@@ -69,7 +69,9 @@ runs. Per hour includes the public IPv4 address (US$0.005).
 | m7i.2xlarge | 8 / 32 | ≈ 0.255 | 0.509 | 10.20 / 17.90 / 26.80 | 20.40 / 35.60 / 53.40 |
 | c7i.4xlarge | 16 / 32 | ≈ 0.44 | 0.937 | 17.60 / 30.80 / 46.20 | 37.50 / 65.60 / 98.40 |
 
-c7a (AMD) isn't offered in Sydney. Spot was US$0.209–0.220 for c7i.2xlarge across the three zones.
+**m7i.xlarge is a "can try things" box, not a "trust the timings" box** (oolite, G): 4 vCPU is 2 physical cores,
+half the laptop's, so one environment probably takes as long as on the laptop or longer, a full matrix 4 h or more,
+and slow frames get likelier, the timing sensitivity this move is meant to escape. c7a (AMD) isn't offered in Sydney. Spot was US$0.209–0.220 for c7i.2xlarge across the three zones.
 
 **The disk is paid all month,** stopped or not: gp3 at US$0.096 per GB-month.
 
@@ -77,7 +79,11 @@ c7a (AMD) isn't offered in Sydney. Spot was US$0.209–0.220 for c7i.2xlarge acr
 |---|---|---|
 | 250 GB (oolite's proposal) | US$24.00 | Everything, including the full laptop build cache |
 | **100 GB (recommended)** | **US$9.60** | Images 37 + results and scratch ≈ 10 + OS, checkout and Docker ≈ 15 + build cache capped at ≈ 30 (`docker builder prune --keep-storage`) |
-| 60 GB | US$5.76 | Images and results only; the build cache is pruned after each image build |
+| 120 GB | US$11.52 | As 100 GB, with no housekeeping needed (oolite's comfortable size, G) |
+| 60 GB | US$5.76 | Not usable: rebuilding the 7.3 GB Wayland image briefly needs about twice its size plus build cache (oolite, G) |
+
+At 100 GB, oolite's housekeeping is `docker image prune` after each image rebuild, and removing scratch (Rust target
+directories, extracted AppImages: a few GB per investigation) when an investigation ends.
 
 **Totals:**
 
@@ -85,7 +91,7 @@ c7a (AMD) isn't offered in Sydney. Spot was US$0.209–0.220 for c7i.2xlarge acr
 |---|---|---|---|---|
 | **A: c7i.2xlarge spot, 100 GB** | US$18.40 | **US$25.00** | US$32.70 | US$31–46: over the US$29 stop |
 | A on demand | US$28.40 | US$42.60 | US$59.10 | US$41–72 |
-| A small: m7i.xlarge spot, 60 GB, capped at 40 h | US$10.60 | (capped) | (capped) | ≈ US$24: under the stop in a typical month, not a busy one |
+| A small: m7i.xlarge spot, 100 GB, capped at 40 h | US$14.40 | (capped) | (capped) | ≈ US$27: just under the stop in a typical month, not a busy one |
 | B: runner, c7i.2xlarge spot + ECR | ≈ US$12 | ≈ US$19 | ≈ US$27 | Over the stop; worse loop |
 | C: laptop | US$0 | US$0 | US$0 | US$13 |
 
@@ -125,7 +131,7 @@ account.
 
 1. Go ahead at all? If not, C (laptop) costs nothing.
 2. If yes: an oolite budget in its own account (suggested: US$30 a month for A, typical ≈ US$25), or the small capped
-   version inside today's limits (≈ US$11, at the risk of tripping the shared stop in a busy month).
+   version inside today's limits (≈ US$14, at the risk of tripping the shared stop in a busy month).
 3. Whether the oolite session may hold AWS credentials to start and stop the box.
 
 ## Request 1: CI runners (2026-11-25, pilot)
