@@ -393,6 +393,9 @@ def org_budget_stop_uses_its_own_role_and_all_alerts():
     for spec in ("ACTUAL:50", "ACTUAL:80", "ACTUAL:100", "FORECASTED:100"):
         if spec not in script:
             problems.append(f"bootstrap-org-budget-stop.sh doesn't ensure the {spec}% alert")
+    if not re.search(r'"Threshold":0\.01,"ThresholdType":"ABSOLUTE_VALUE"', script):
+        problems.append("bootstrap-org-budget-stop.sh doesn't ensure the any-real-charge alert (actual over US$0.01, "
+                        "Kieron 2026-12-10)")
     if '"Refund"' not in script:
         problems.append("the org budget doesn't exclude refunds")
     if "MasterAccountId" not in script:
