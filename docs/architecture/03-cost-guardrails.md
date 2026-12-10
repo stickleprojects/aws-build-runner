@@ -132,7 +132,9 @@ The management account holds the same pattern one level up. Budget `org-guardrai
 consolidated bill. At 100 % actual, its action attaches the SCP `org-budget-stop` to the OU `spend-capped`, so no
 account in it can start anything billable. It uses its own role, `guardrails/org-budget-action-runner`, which can
 only attach and detach that one SCP. The organization isn't given AWS's managed spend-limit role, which can also close
-accounts.
+accounts. Besides the percentage alerts, it emails when the actual bill passes US$0.01: the bill counts
+after credits, so that is the first charge the credits don't cover (Kieron, 2026-12-10: pay AWS nothing while they
+last).
 
 ## How the stop reaches the bill
 

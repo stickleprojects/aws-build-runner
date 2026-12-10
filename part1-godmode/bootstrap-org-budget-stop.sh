@@ -12,7 +12,8 @@
 #     org-budget-stop on spend-capped (not AWS's managed spend-limit role, whose permissions AWS controls
 #     and which can also close accounts)
 #   - budget org-guardrail-monthly: account_settings.budget_usd, monthly, all accounts, refunds excluded
-#   - alerts: actual 50/80/100 %, forecast 100 %, to AWS_ALERT_EMAIL
+#   - alerts: actual 50/80/100 %, forecast 100 %, and actual over US$0.01 (any real charge after credits,
+#     Kieron 2026-12-10: credits should cover the whole bill), to AWS_ALERT_EMAIL
 #   - action: at 100 % actual, apply org-budget-stop to spend-capped, automatically
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -136,6 +137,18 @@ for spec in ACTUAL:50 ACTUAL:80 ACTUAL:100 FORECASTED:100; do
   fi
 done
 
+# Any real charge (Kieron, 2026-12-10: the aim is to pay AWS nothing while the credits last). The budget counts
+# the bill after credits, so this fires on the first cent the credits don't cover. Email only, no stop; free.
+note='{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":0.01,"ThresholdType":"ABSOLUTE_VALUE"}'
+if aws budgets describe-notifications-for-budget --account-id "$ACCOUNT" --budget-name "$BUDGET" \
+     --query "Notifications[?ThresholdType=='ABSOLUTE_VALUE' && NotificationType=='ACTUAL']" --output text | grep -q ACTUAL; then
+  echo "ACTUAL over US\$0.01: present"
+else
+  aws budgets create-notification --account-id "$ACCOUNT" --budget-name "$BUDGET" --notification "$note" \
+    --subscribers "SubscriptionType=EMAIL,Address=${EMAIL}"
+  echo "ACTUAL over US\$0.01: added"
+fi
+
 echo "== action: at 100% actual, apply ${POLICY_NAME} to ${OU_NAME}, automatically"
 definition="$(jq -n --arg p "$policy_id" --arg ou "$ou" '{ScpActionDefinition: {PolicyId: $p, TargetIds: [$ou]}}')"
 action="$(aws budgets describe-budget-actions-for-budget --account-id "$ACCOUNT" --budget-name "$BUDGET" \
@@ -162,7 +175,7 @@ echo "== check"
 aws budgets describe-budget --account-id "$ACCOUNT" --budget-name "$BUDGET" \
   --query 'Budget.{limit: BudgetLimit.Amount, period: TimeUnit, filter: FilterExpression}' --output json
 aws budgets describe-notifications-for-budget --account-id "$ACCOUNT" --budget-name "$BUDGET" \
-  --query 'Notifications[].[NotificationType, Threshold]' --output text | sort
+  --query 'Notifications[].[NotificationType, Threshold, ThresholdType]' --output text | sort
 aws budgets describe-budget-actions-for-budget --account-id "$ACCOUNT" --budget-name "$BUDGET" \
   --query 'Actions[].{status: Status, type: ActionType, at: ActionThreshold.ActionThresholdValue, approval: ApprovalModel,
             policy: Definition.ScpActionDefinition.PolicyId, targets: Definition.ScpActionDefinition.TargetIds,
