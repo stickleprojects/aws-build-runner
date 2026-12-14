@@ -58,3 +58,9 @@ The limits are `cost_boundary` in [policy.yaml](../part1-godmode/policy.yaml). R
 
 A public repo is the main risk: a fork's pull request must never reach a runner. Before any project is added, the
 actor and repo allowlists must cover it, and jobs from forks must be refused, with a test that shows it.
+
+Forks and outsiders are refused twice. The launcher refuses a run from a fork, or by anyone not on
+`part2-runner/ami/files/allowed-actors.txt`, before it starts a machine (`run_refused` in
+`part2-runner/stack/lambda/runner.py`, since 2026-12-14). A fork can point `runs-on` at our label, because GitHub runs
+a fork's pull request with the fork's own workflow files. The job-started hook on the machine checks the same list
+again. Both read the one file: change it, then rebake the image and redeploy the stack.

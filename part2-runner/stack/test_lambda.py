@@ -84,6 +84,55 @@ check("event: both of our labels at once ignored (no single runner has both)",
 check("event: label case doesn't matter", runner.wanted_event("workflow_job", event(labels=["AWS-Light"])) is None)
 check("event: our label plus one we don't have ignored",
       runner.wanted_event("workflow_job", event(labels=["aws-light", "gpu"])) is not None)
+# --- the launcher refuses forks and outsiders before it starts a machine (2026-12-14, after #174)
+R = "stickleprojects/spellbound3d"
+
+
+def run(rid=1, head=R, actor="stickleprojects", triggering=None, ev="push"):
+    out = {"id": rid, "event": ev, "head_repository": {"full_name": head} if head else None,
+           "actor": {"login": actor}}
+    if triggering is not None:
+        out["triggering_actor"] = {"login": triggering}
+    return out
+
+
+check("actors: the launcher reads the job hook's allowlist", runner.ALLOWED_ACTORS == runner.read_actors(
+      Path(runner.__file__).resolve().parents[2] / "ami" / "files" / "allowed-actors.txt")
+      and "stickleprojects" in runner.ALLOWED_ACTORS and not any(a.startswith("#") for a in runner.ALLOWED_ACTORS),
+      str(runner.ALLOWED_ACTORS))
+check("actors: no allowlist file means nobody", runner.read_actors(Path("/nonexistent/allowed-actors.txt")) == frozenset())
+check("refuse: our repo, allowed actor → allowed", runner.run_refused(run()) is None)
+check("refuse: an allowed App → allowed", runner.run_refused(run(actor="spellbound3d-claude[bot]")) is None)
+check("refuse: a fork's pull request", runner.run_refused(run(head="outsider/spellbound3d", ev="pull_request")))
+check("refuse: a fork's pull request even from an allowed account",
+      runner.run_refused(run(head="stickleprojects/spellbound3d-fork", ev="pull_request")))
+check("refuse: no head repository is refused (fail closed)", runner.run_refused(run(head=None)))
+check("refuse: an outsider in our repo", runner.run_refused(run(actor="someone-else")))
+check("refuse: a re-run by an outsider", runner.run_refused(run(triggering="someone-else")))
+check("refuse: no triggering actor falls back to the actor", runner.run_refused(run(triggering=None)) is None)
+check("refuse: no actor at all", runner.run_refused({**run(), "actor": None}))
+check("refuse: on a schedule an App's bare login passes", runner.run_refused(run(actor="spellbound3d-claude",
+                                                                                  ev="schedule")) is None)
+check("refuse: the bare login passes on a schedule only", runner.run_refused(run(actor="spellbound3d-claude")))
+check("refuse: a bare login with no [bot] form listed is refused on a schedule too",
+      runner.run_refused(run(actor="someone-else", ev="schedule")))
+
+
+class RunsGH:
+    def __init__(self, runs):
+        self.runs = runs
+
+    def paged(self, path, key):
+        if key == "workflow_runs":
+            return self.runs if "status=queued" in path else []
+        rid = int(path.split("/runs/")[1].split("/")[0])
+        return [{"id": rid * 10, "status": "queued", "labels": ["aws-spellbound3d-heavy"]}]
+
+
+queued = runner.queued_jobs(RunsGH([run(1), run(2, head="outsider/spellbound3d", actor="outsider", ev="pull_request"),
+                                    run(3, actor="outsider")]))
+check("queued: only the allowed run's job is counted", [j["id"] for j in queued] == [10], str(queued))
+
 check("pools: never a laptop runner's label (spellbound3d-light is the rollback, since 2026-11-30)",
       not any(l in runner.POOLS for l in ("self-hosted", "linux", "x64", "spellbound3d", "spellbound3d-light")))
 
