@@ -25,10 +25,10 @@ live on 2026-12-14; the rest come from [PRICING.md](../PRICING.md).
   1. **The overnight curfew.** pc-shop-godot's builds often run overnight with Kieron's go-ahead. Under today's
      rule its `check` jobs would wait in the queue from 22:00 to 07:00. The options and their prices are in
      [The curfew](#the-curfew).
-  2. **GitHub's free minutes.** The account has 2,000 Linux minutes a month on the Free plan, shared by all of
-     Kieron's private repos. The spending limit is US$0, so when they run out, jobs stop. pc-shop-godot's many
-     short jobs are each billed as at least 1 minute, so they may use up the free minutes even if `check` moves.
-     See [option D](#d-stay-on-github-hosted).
+  2. **GitHub's included minutes.** The account gets US$18 of included compute a month (≈ 3,000 Linux minutes at
+     US$0.006), shared by all of Kieron's private repos. The spending limit is US$0, so when it runs out, jobs stop.
+     US$6.17 was used by 14 December (Kieron, from the billing page). pc-shop-godot's many short jobs are each billed
+     as at least 1 minute. See [option D](#d-stay-on-github-hosted).
   3. **The evals hold a secret.** The agent-evals workflow also runs on `SDLC_RUNNER_HEAVY` and holds
      `CLAUDE_CODE_OAUTH_TOKEN`, so A would put that token on our machines whenever someone dispatches the evals. See
      [Security](#security).
@@ -106,11 +106,15 @@ so a month is counted as 30 days.
 
 #### D. Stay on GitHub-hosted
 
-- **US$0 while the account stays under its 2,000 free minutes a month**, which every private repo shares. The
-  spending limit is US$0, so when the minutes run out, jobs stop rather than bill.
-- pc-shop-godot's likely use (G): `check` 600–2,400 billed minutes, reviews 750–3,000 and event jobs 3,000–6,000,
-  since each job is billed as at least 1 minute. That suggests it is already over 2,000 in a busy month. **Kieron
-  can check the real figure** at github.com/settings/billing; our App can't read billing.
+- **US$0 while the account stays under its US$18 of included compute a month** (≈ 3,000 Linux minutes), which every
+  private repo shares. The spending limit is US$0, so when the allowance runs out, jobs stop rather than bill.
+- **Measured (Kieron, billing page, 14 Dec):** US$6.17 used by 14 December, about 1,030 minutes, leaving US$11.83
+  for the last 18 days. At December's average rate the month ends at ≈ US$14.70. But pc-shop-godot's runs only
+  began on 13 December, so that average barely includes it.
+- pc-shop-godot's likely rate (G): `check` ≈ 40 billed minutes a day, reviews ≈ 20, and event jobs 50–160, since each
+  job is billed as at least 1 minute. That's ≈ US$0.65–1.30 a day, or US$12–23 over the rest of December. That's
+  around or over the US$11.83 left, before the other repos' use. Moving `check` (A) saves ≈ US$0.24 a day. The
+  billing page's usage breakdown, grouped by repository, would show pc-shop-godot's real rate.
 - If the event jobs turn out to be what uses the minutes, AWS is the wrong fix: boot time makes them dear there (see
   C). A laptop runner for pc-shop-godot's light jobs (`SDLC_RUNNER`) would cost US$0, the way spellbound3d's light
   jobs run. It only works while the laptop is on, and it falls under the 22:00–07:00 laptop curfew.
@@ -123,7 +127,7 @@ so a month is counted as 30 days.
 | A on demand only | US$3.70 | US$7.20 | US$14.10 | ≈ US$17–27 |
 | B: A plus Claude reviews | US$2.25 | US$4.25 | US$8.25 | ≈ US$15–21 |
 | C: every job | ≈ US$10 | ≈ US$15 | ≈ US$25 | ≈ US$23–38: past the stop when heavy |
-| D: GitHub-hosted | US$0 | US$0 | US$0, but jobs stop at 2,000 minutes | US$13 |
+| D: GitHub-hosted | US$0 | US$0 | US$0, but jobs stop at US$18 of included compute | US$13 |
 
 The AWS spend comes out of the promo credits (about US$107 left on 10 Dec, expiring 15 Nov 2027). A would use them up
 about a month sooner.
@@ -211,8 +215,8 @@ Kieron, 2026-12-14 ("agree with your recommendations"):
 1. **A:** `check` on c7i.xlarge spot, ≈ US$3 a typical month.
 2. **Curfew option 4:** pc-shop-godot's pool runs through the night, capped at 2 runners then, ≈ US$0.50–2 a month.
 3. ~~The evals' token~~: decided (b), the hook refuses evals on pc-shop-godot's pool (2026-12-14).
-4. Open: after checking GitHub's billing page: should pc-shop-godot's light jobs get a laptop runner to save the free
-   minutes?
+4. Open: US$6.17 of the US$18 was used by 14 December. If pc-shop-godot's rate turns out to be ≈ US$0.65 a day or
+   more, should its light jobs get a laptop runner (US$0) so the allowance lasts the month?
 5. **Docker: host tools now, Docker later** (Kieron, 2026-12-14). We bake pc-shop-godot's tools onto the image as in
    option A (≈ 1–2 days, + ≈ US$0.25 a month), so jobs stop fetching Godot and installing packages each run.
    pc-shop-godot writes its Dockerfile now, to the [ADR-0003](../adr/0003-project-owned-images.md) contract
