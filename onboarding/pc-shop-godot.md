@@ -2,7 +2,8 @@
 
 ## Request 1: CI runners (2026-12-14)
 
-Status: **assessed and fact-checked by pc-shop-godot (step 3, 2026-12-14); waiting on Kieron's decision.** Nothing is built.
+Status: **decided, 2026-12-14: go with A, the curfew exception (4) and the evals refusal (b) (Kieron).** Nothing is
+built yet. Still open: whether the tools go in through a pc-shop-godot Dockerfile from the start (see [Decision](#decision)).
 The facts come from the pc-shop-godot session (`SDLC build stage for 0001`, 2026-12-14). It read them from the repo's
 workflows, its `gh` run history (200 runs, 13 Dec 13:04Z to 14 Dec 00:17Z) and the setup-stack action on PR #10's
 branch. **M** = measured, **D** = documented, **G** = guess. Prices are US$ for Sydney. Spot prices were checked
@@ -195,9 +196,13 @@ and setting `SDLC_RUNNER_HEAVY`.
 
 ### Decision
 
-Waiting for Kieron:
-1. Go ahead with A (≈ US$3 a typical month), B (≈ US$4.25) or D (stay hosted)?
-2. The curfew: options 1–4 (recommended: 4, ≈ US$0.50–2 a month).
+Kieron, 2026-12-14 ("agree with your recommendations"):
+1. **A:** `check` on c7i.xlarge spot, ≈ US$3 a typical month.
+2. **Curfew option 4:** pc-shop-godot's pool runs through the night, capped at 2 runners then, ≈ US$0.50–2 a month.
 3. ~~The evals' token~~: decided (b), the hook refuses evals on pc-shop-godot's pool (2026-12-14).
-4. After checking GitHub's billing page: should pc-shop-godot's light jobs get a laptop runner to save the free
+4. Open: after checking GitHub's billing page: should pc-shop-godot's light jobs get a laptop runner to save the free
    minutes?
+5. Open: Kieron suggests pc-shop-godot includes a Docker setup, so jobs don't fetch Godot or install packages on each
+   run. That is the [ADR-0003](../adr/0003-project-owned-images.md) contract
+   ([MACHINE-REGISTRATION.md](../part2-runner/MACHINE-REGISTRATION.md)). Option A's host-tools bake also stops the
+   per-run installs. The route between them is being decided.
