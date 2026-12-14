@@ -154,7 +154,8 @@ needs no new GitHub permission.
   - **(c) pc-shop-godot changes the evals' `runs-on` to `SDLC_RUNNER`.** That file is synced from claude-sdlc, so it
     would be an override, and a `.github/` change that Kieron approves and merges by hand.
 
-  Recommended: **(b)**. No secret reaches our runners by default, and pc-shop-godot needs no framework override.
+  **Decided (b),** Kieron, 2026-12-14, in pc-shop-godot's terminal, as relayed by its session: "ok we will refuse them
+  from our runner". pc-shop-godot has no eval tasks (no `evals/` folder), and nothing in its pipeline depends on them.
 - The job-started hook allowlists get the repo `stickleprojects/pc-shop-godot` and the actors `stickleprojects` and
   `pc-shop-dos-claude[bot]`. A test must show that a fork PR and an unlisted actor are both refused.
 - Everything else stays as it is: one job per fresh machine, no sudo, no Docker, IMDS blocked for `ghrunner`,
@@ -197,7 +198,6 @@ and setting `SDLC_RUNNER_HEAVY`.
 Waiting for Kieron:
 1. Go ahead with A (≈ US$3 a typical month), B (≈ US$4.25) or D (stay hosted)?
 2. The curfew: options 1–4 (recommended: 4, ≈ US$0.50–2 a month).
-3. The evals' token: (a) accept, (b) the hook refuses evals on AWS (recommended), or (c) a framework override in
-   pc-shop-godot.
+3. ~~The evals' token~~: decided (b), the hook refuses evals on pc-shop-godot's pool (2026-12-14).
 4. After checking GitHub's billing page: should pc-shop-godot's light jobs get a laptop runner to save the free
    minutes?
