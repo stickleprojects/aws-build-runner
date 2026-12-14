@@ -2,9 +2,12 @@
 
 ## Update, 2026-12-14: the repo is going public, so the decision is reopened
 
+**Decided: D, stay on GitHub-hosted** (Kieron, 2026-12-14, in pc-shop-godot's terminal: "stay on github hosted";
+relayed by its session). pc-shop-godot is not onboarded, and nothing is needed on the AWS side. pc-shop-godot is
+planning `actions/cache` for the Godot zip and NuGet itself.
+
 Kieron plans to make pc-shop-godot **public** (his decision, relayed by the pc-shop-godot session on 14 Dec). He has
-asked for the choice to be put back to him with that in mind. **A is on hold. Nothing was built**, so nothing has to be
-undone.
+asked for the choice to be put back to him with that in mind. Nothing was built for A, so nothing has to be undone.
 
 - **Cost:** for a public repo, GitHub's standard hosted runners are free and unlimited. A public repo's
   `ubuntu-latest` has 4 vCPU and 16 GiB, the same cores as c7i.xlarge and twice the memory. So **D costs US$0**, is
@@ -32,8 +35,8 @@ undone.
 
 ## Request 1: CI runners (2026-12-14)
 
-Status: **decided, 2026-12-14: go with A, the curfew exception (4) and the evals refusal (b) (Kieron). On hold
-since the same day: see the update above.** Nothing is built. Tools: host tools now, a pc-shop-godot Dockerfile later (see [Decision](#decision)).
+Status: **decided, 2026-12-14: go with A, the curfew exception (4) and the evals refusal (b) (Kieron). Superseded
+the same day by D, stay on GitHub-hosted: see the update above.** Nothing was built. Tools: host tools now, a pc-shop-godot Dockerfile later (see [Decision](#decision)).
 The facts come from the pc-shop-godot session (`SDLC build stage for 0001`, 2026-12-14). It read them from the repo's
 workflows, its `gh` run history (200 runs, 13 Dec 13:04Z to 14 Dec 00:17Z) and the setup-stack action on PR #10's
 branch. **M** = measured, **D** = documented, **G** = guess. Prices are US$ for Sydney. Spot prices were checked

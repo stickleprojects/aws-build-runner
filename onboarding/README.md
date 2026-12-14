@@ -1,6 +1,6 @@
 # Onboarding a project to the AWS build runners
 
-How a project gets a build agent here. Pilot: [oolite](oolite.md). Also assessed: [pc-shop-godot](pc-shop-godot.md). Status: **draft**, to be corrected by what the pilot teaches.
+How a project gets a build agent here. Pilot: [oolite](oolite.md). Also assessed: [pc-shop-godot](pc-shop-godot.md) (stays on GitHub-hosted, 2026-12-14). Status: **draft**, to be corrected by what the pilot teaches.
 
 ## Who does what
 
