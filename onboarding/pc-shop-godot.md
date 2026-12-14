@@ -2,7 +2,7 @@
 
 ## Request 1: CI runners (2026-12-14)
 
-Status: **assessed, waiting on step 3 (pc-shop-godot checks the facts), then Kieron's decision.** Nothing is built.
+Status: **assessed and fact-checked by pc-shop-godot (step 3, 2026-12-14); waiting on Kieron's decision.** Nothing is built.
 The facts come from the pc-shop-godot session (`SDLC build stage for 0001`, 2026-12-14). It read them from the repo's
 workflows, its `gh` run history (200 runs, 13 Dec 13:04Z to 14 Dec 00:17Z) and the setup-stack action on PR #10's
 branch. **M** = measured, **D** = documented, **G** = guess. Prices are US$ for Sydney. Spot prices were checked
@@ -28,6 +28,9 @@ live on 2026-12-14; the rest come from [PRICING.md](../PRICING.md).
      Kieron's private repos. The spending limit is US$0, so when they run out, jobs stop. pc-shop-godot's many
      short jobs are each billed as at least 1 minute, so they may use up the free minutes even if `check` moves.
      See [option D](#d-stay-on-github-hosted).
+  3. **The evals hold a secret.** The agent-evals workflow also runs on `SDLC_RUNNER_HEAVY` and holds
+     `CLAUDE_CODE_OAUTH_TOKEN`, so A would put that token on our machines whenever someone dispatches the evals. See
+     [Security](#security).
 
 ### What pc-shop-godot told us
 
@@ -37,7 +40,7 @@ live on 2026-12-14; the rest come from [PRICING.md](../PRICING.md).
 | Runs today | GitHub-hosted `ubuntu-latest`, everything (M) |
 | Runner choice | Already reads `vars.SDLC_RUNNER`, and `vars.SDLC_RUNNER_HEAVY` for `check` and agent evals. If a variable isn't set it uses `ubuntu-latest`, and fork PRs always get `ubuntu-latest` (M). So switching to AWS needs no workflow change |
 | Worth moving | `check` (M: the only job with real CPU). Perhaps the Claude review job (network-bound). The rest (PR title, descopes, review started, mention, check-after-review) take under 15 s each (M) |
-| `check` tools | .NET SDK 10.0 (global.json) via `actions/setup-dotnet@v4`; projects target net8.0 with RollForward=Major (D). Godot 4.7.2-stable mono, fetched by `tools/fetch_godot.sh` and checked against SHA512-SUMS.txt, ≈ 220 MB unpacked (M). No export templates yet; an export job may come at M7 (G) |
+| `check` tools | .NET SDK 10.0 (global.json) via `actions/setup-dotnet@v4`; projects target net8.0 with RollForward=Major (D). Godot 4.7.2-stable mono, version pinned in `Makefile:8` and `tools/fetch_godot.sh:6` (D). It's fetched every run into `.tools/` and checked against the release's own SHA512-SUMS.txt, which is downloaded at the same time, so **no SHA512 is pinned in the repo** (M). ≈ 220 MB unpacked (M). No export templates yet; an export job may come at M7 (G) |
 | Root | **Yes, as written today:** `sudo apt-get install xvfb libgl1-mesa-dri libglx-mesa0 libxi6 libxcursor1 libxrandr2 libxinerama1` (M) |
 | Docker, privileged, GPU | None. The GPU must not be used: the reference frames come from the software renderer (D) |
 | Display | xvfb 2048x1536, OpenGL 3 on llvmpipe (D) |
@@ -45,12 +48,12 @@ live on 2026-12-14; the rest come from [PRICING.md](../PRICING.md).
 | Time | ≈ 3.5 min a run: 45 s setup-stack plus 129 s `make check` (M, PR #10). Docs-only PRs run only validate, ≈ 20 s (M) |
 | CPU | llvmpipe uses every core it gets (M: about 300% for one Godot on the laptop). 4 vCPU would help (G) |
 | Memory, disk | Under 3 GiB (G, not measured); under 2 GiB of disk (G) |
-| Volume | 21 CI runs and 18 Claude reviews in about 11 h during an overnight build (M). The busiest hour had 102 workflow runs, almost all sub-second event jobs (M). A normal day: 5–20 `check` runs, in bursts (G) |
+| Volume | 21 CI runs and 18 Claude reviews in about 11 h during an overnight build (M). In the same window about 160 event-job runs: check-after-review 89, descopes 25, review started 18, PR title 17, mention 11 (M). Evals: none ever run; they're dispatched by hand only (M). The busiest hour had 102 workflow runs, almost all sub-second event jobs (M). A normal day: 5–20 `check` runs, in bursts (G) |
 | Urgency | Gates PR merges, and Claude workers wait on it. Faster is better, but minutes don't matter |
 | Curfew | Acceptable only if jobs queue or fall back to hosted runners. Overnight builds would stall under a hard stop (G) |
 | Own schedule rules | None (M) |
 | Trust | Private repo (M). Jobs are triggered by Kieron and by `pc-shop-dos-claude[bot]` (D). No forks expected; fork PRs go to `ubuntu-latest` anyway (M) |
-| Secrets | `CLAUDE_CODE_OAUTH_TOKEN` and `SDLC_AGENT_APP_KEY`, for the Claude jobs (M). **`check` uses neither** (G: to be confirmed) |
+| Secrets | `CLAUDE_CODE_OAUTH_TOKEN` and `SDLC_AGENT_APP_KEY`, for the Claude jobs (M). **`check` and check-after-review use neither** (M). **The agent evals do** (`sdlc-agent-evals.yml:30`, M), and they run on `SDLC_RUNNER_HEAVY` too |
 | Caches, artifacts | No Actions cache (M). A `reports` artifact under 1 MiB (M). No Pages |
 
 ### Options
@@ -67,26 +70,33 @@ so a month is counted as 30 days.
 
 - A new pool, `aws-pc-shop-godot-heavy`, on c7i.xlarge spot with on-demand fallback. Kieron points
   pc-shop-godot's `SDLC_RUNNER_HEAVY` at it, and empties the variable to roll back to `ubuntu-latest`.
-- The bake adds the .NET 10 SDK, Godot 4.7.2 mono (at the version and SHA512 pinned in pc-shop-godot's repo), xvfb
-  and the Mesa libraries, and warms the NuGet cache. This is the way spellbound3d's tools go in today (host tools,
+- The bake adds the .NET 10 SDK, Godot 4.7.2 mono, xvfb and the Mesa libraries, and warms the NuGet cache. The bake
+  needs Godot's SHA512 pinned in pc-shop-godot's repo, like spellbound3d's `tools/godot/version.env`. Today the zip
+  is checked only against a sums file fetched from the same release, which catches a corrupt download but not a
+  tampered release. This is the way spellbound3d's tools go in today (host tools,
   phase 1 of [ADR-0003](../adr/0003-project-owned-images.md)). They move to a pc-shop-godot Dockerfile when phase 2
   is built.
-- With nothing left to download, setup-stack should drop from 45 s to a few seconds (G), so a run takes ≈ 5–5.5 min
+- With nothing left to download, setup-stack should drop from 45 s to a few seconds (G), once it skips both the apt
+  install and `fetch_godot.sh`'s download when the baked Godot is there, so a run takes ≈ 5–5.5 min
   of instance time: **≈ US$0.01 a run.**
-- The image grows by ≈ 1.5 GB (G), on each of the 3 AMIs we keep: + ≈ US$0.25 a month.
-- Evals on `SDLC_RUNNER_HEAVY` would come too. Their size isn't known yet, so pc-shop-godot needs to say how often
-  they run and for how long.
+- The image grows by ≈ 1–1.5 GB (G: .NET 10 SDK ≈ 700–800 MB, Godot ≈ 220 MB, Mesa and xvfb), on each of the 3 AMIs
+  we keep: + ≈ US$0.25 a month at most.
+- check-after-review (`make check` after a review, when `SDLC_CHECK_AFTER_REVIEW` is on) and the agent evals also run
+  on `SDLC_RUNNER_HEAVY`, so they would move too. The evals have never been run. **Open:** whether check-after-review's
+  89 runs in 11 h each ran `make check`, or mostly skipped. If they skip inside a step rather than at the job's `if:`,
+  each one would boot an AWS machine (≈ US$0.004 each).
 
 #### B. A, plus the Claude review job
 
-- The review job runs on c7i.large spot. Each run takes 3–6 min plus boot (G, duration not given): ≈ US$0.006–0.008 a run.
+- The review job runs on c7i.large spot. Each run takes 1.3 min (median; max 2.9 min, n=18, M) plus boot:
+  ≈ US$0.0035 a run.
 - It runs on `pull_request_target` and holds `CLAUDE_CODE_OAUTH_TOKEN`. Within one private repo, with forks refused,
   that's acceptable, but it puts a secret on our machines that A doesn't. It also saves GitHub minutes rather than
   time, because the job waits on the network.
 
 #### C. Every job on AWS
 
-- Each event job takes 15 s but pays ≈ 2 min of boot, about 100–200 times a day (G): ≈ US$7–14 a month for those alone.
+- Each event job takes 15 s but pays ≈ 2 min of boot, about 160 times in 11 h of a busy build (M) and far fewer on a quiet day (G): ≈ US$7–14 a month for those alone.
   They would also take runners away from spellbound3d under the shared cap of 4. Not recommended.
 
 #### D. Stay on GitHub-hosted
@@ -106,7 +116,7 @@ so a month is counted as 30 days.
 |---|---|---|---|---|
 | **A: `check` on c7i.xlarge spot** | US$1.75 | **US$3.25** | US$6.25 | **≈ US$15–19, under the US$29 stop** |
 | A on demand only | US$3.70 | US$7.20 | US$14.10 | ≈ US$17–27 |
-| B: A plus Claude reviews | US$2.75–3.00 | US$5.10–5.70 | US$9.80–11.00 | ≈ US$16–24 |
+| B: A plus Claude reviews | US$2.25 | US$4.25 | US$8.25 | ≈ US$15–21 |
 | C: every job | ≈ US$10 | ≈ US$15 | ≈ US$25 | ≈ US$23–38: past the stop when heavy |
 | D: GitHub-hosted | US$0 | US$0 | US$0, but jobs stop at 2,000 minutes | US$13 |
 
@@ -130,7 +140,17 @@ needs no new GitHub permission.
 
 ### Security
 
-- The repo is private, forks are refused, and `check` holds no secrets (to be confirmed), so the risk is low.
+- The repo is private, forks are refused, and `check` holds no secrets (M), so the risk is low.
+- **The agent evals hold `CLAUDE_CODE_OAUTH_TOKEN` and run on `SDLC_RUNNER_HEAVY`.** Under A, every time someone
+  dispatches them the token would be on our machine for that job. Kieron chooses:
+  - **(a) Accept it** (US$0). The evals are dispatched by hand and have never been run. The token is on a fresh,
+    locked-down machine that is deleted after the job.
+  - **(b) The job-started hook refuses the "Agent evals" workflow on pc-shop-godot's pool** (US$0, about an hour of our
+    work). Evals would then fail on AWS with a message saying to empty `SDLC_RUNNER_HEAVY` first.
+  - **(c) pc-shop-godot changes the evals' `runs-on` to `SDLC_RUNNER`.** That file is synced from claude-sdlc, so it
+    would be an override, and a `.github/` change that Kieron approves and merges by hand.
+
+  Recommended: **(b)**. No secret reaches our runners by default, and pc-shop-godot needs no framework override.
 - The job-started hook allowlists get the repo `stickleprojects/pc-shop-godot` and the actors `stickleprojects` and
   `pc-shop-dos-claude[bot]`. A test must show that a fork PR and an unlisted actor are both refused.
 - Everything else stays as it is: one job per fresh machine, no sudo, no Docker, IMDS blocked for `ghrunner`,
@@ -138,7 +158,8 @@ needs no new GitHub permission.
 - The runner App, which registers just-in-time runners, has to be installed on pc-shop-godot. It needs repo
   Administration write for that, plus a `workflow_job` webhook to our Lambda. Kieron installs it. It gives that App
   admin rights on pc-shop-godot, the same as on spellbound3d.
-- In A, the Claude jobs and their secrets stay on GitHub-hosted runners.
+- In A, the review, mention and spec jobs and their secrets stay on GitHub-hosted runners. The evals are the
+  exception, covered above.
 
 ### What must change
 
@@ -151,13 +172,17 @@ needs no new GitHub permission.
   (`/opt/github-runners/spellbound3d`, the `aws-spellbound3d-*` labels), or make them per project.
 - Usage lines and the daily check: split usage and cost by repo.
 - The curfew exception, if Kieron picks option 4.
+- The evals refusal in the job-started hook, if Kieron picks (b).
 
 **In pc-shop-godot:**
-- setup-stack skips the `sudo apt-get` step when the packages are already installed (for example, when
-  `/etc/build-runner/manifest.json` exists, or `dpkg -s` succeeds). The step should check and skip, not fail.
-- A pinned version file our bake can read for Godot mono and its SHA512, like spellbound3d's `tools/godot/version.env`.
-- Confirm that `check` uses no secrets, and say how often the evals run and for how long.
-- Optional: measure peak memory under `heavy` on the laptop. c7i.xlarge has 8 GiB.
+- setup-stack skips the `sudo apt-get` step when the packages are already installed (a `dpkg -s` check, or a test
+  for `/etc/build-runner/manifest.json`). It also skips `fetch_godot.sh`'s download when the baked Godot is present,
+  for example through `GODOT_BIN`. This is feasible (D): the step already branches on `command -v apt-get`. The new
+  setup-stack exists only on pc-shop-godot's PR #10 branch, so the change comes after PR #10 merges. As a `.github/`
+  change, it needs Kieron's approval and a hand merge.
+- A version file that the Makefile and `fetch_godot.sh` both read, with the Godot version and the zip's SHA512.
+- Say whether check-after-review skips at the job level or inside a step.
+- Peak memory: pc-shop-godot will measure it under `heavy` when a slot frees. c7i.xlarge has 8 GiB.
 
 **In the trial:** check that the frame tests match their reference frames on c7i CPUs. llvmpipe output can differ
 between CPUs, although the tests already pass on GitHub's mixed hosted CPUs.
@@ -168,7 +193,9 @@ and setting `SDLC_RUNNER_HEAVY`.
 ### Decision
 
 Waiting for Kieron:
-1. Go ahead with A (≈ US$3 a typical month), or B, or D (stay hosted)?
+1. Go ahead with A (≈ US$3 a typical month), B (≈ US$4.25) or D (stay hosted)?
 2. The curfew: options 1–4 (recommended: 4, ≈ US$0.50–2 a month).
-3. After checking GitHub's billing page: should pc-shop-godot's light jobs get a laptop runner to save the free
+3. The evals' token: (a) accept, (b) the hook refuses evals on AWS (recommended), or (c) a framework override in
+   pc-shop-godot.
+4. After checking GitHub's billing page: should pc-shop-godot's light jobs get a laptop runner to save the free
    minutes?
