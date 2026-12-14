@@ -188,6 +188,17 @@ needs no new GitHub permission.
   change, it needs Kieron's approval and a hand merge.
 - A version file that the Makefile and `fetch_godot.sh` both read, with the Godot version and the zip's SHA512.
 
+**The interface between the bake and pc-shop-godot** (provisional, agreed with pc-shop-godot on 2026-12-14; firm once
+its plan merges):
+- `tools/godot/version.env` in pc-shop-godot holds `GODOT_VERSION` and `GODOT_MONO_ZIP_SHA512`. The Makefile and
+  `fetch_godot.sh` both read it, and the bake verifies the zip against it.
+- The bake unzips the mono build to `/opt/godot/<GODOT_VERSION>/`, so that
+  `/opt/godot/4.7.2-stable/Godot_v4.7.2-stable_mono_linux_x86_64/Godot_v4.7.2-stable_mono_linux.x86_64` exists. It
+  writes the SHA512 it verified to `/opt/godot/<GODOT_VERSION>/zip.sha512`. The folder is read-only to `ghrunner`.
+- `fetch_godot.sh` symlinks that folder into `.tools/godot` when `zip.sha512` matches `version.env`, and downloads
+  otherwise. setup-stack skips `sudo apt-get` when `dpkg -s` finds every package. The job environment needs nothing
+  set.
+
 **In the trial:** check that the frame tests match their reference frames on c7i CPUs. llvmpipe output can differ
 between CPUs, although the tests already pass on GitHub's mixed hosted CPUs.
 
