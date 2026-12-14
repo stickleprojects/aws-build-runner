@@ -47,7 +47,7 @@ live on 2026-12-14; the rest come from [PRICING.md](../PRICING.md).
 | Network | nuget.org, GitHub releases (Godot), apt (D) |
 | Time | ≈ 3.5 min a run: 45 s setup-stack plus 129 s `make check` (M, PR #10). Docs-only PRs run only validate, ≈ 20 s (M) |
 | CPU | llvmpipe uses every core it gets (M: about 300% for one Godot on the laptop). 4 vCPU would help (G) |
-| Memory, disk | Under 3 GiB (G, not measured); under 2 GiB of disk (G) |
+| Memory, disk | Peak RSS 0.85 GB for the largest process, `make local-check` (coverage, in-engine tests, frame suites) in 2:18 at 190% CPU on the laptop (M, `/usr/bin/time -v`); the whole tree is well under 8 GiB (G). Under 2 GiB of disk (G) |
 | Volume | 21 CI runs and 18 Claude reviews in about 11 h during an overnight build (M). In the same window about 160 event-job runs: check-after-review 89, descopes 25, review started 18, PR title 17, mention 11 (M). Evals: none ever run; they're dispatched by hand only (M). The busiest hour had 102 workflow runs, almost all sub-second event jobs (M). A normal day: 5–20 `check` runs, in bursts (G) |
 | Urgency | Gates PR merges, and Claude workers wait on it. Faster is better, but minutes don't matter |
 | Curfew | Acceptable only if jobs queue or fall back to hosted runners. Overnight builds would stall under a hard stop (G) |
@@ -82,9 +82,13 @@ so a month is counted as 30 days.
 - The image grows by ≈ 1–1.5 GB (G: .NET 10 SDK ≈ 700–800 MB, Godot ≈ 220 MB, Mesa and xvfb), on each of the 3 AMIs
   we keep: + ≈ US$0.25 a month at most.
 - check-after-review (`make check` after a review, when `SDLC_CHECK_AFTER_REVIEW` is on) and the agent evals also run
-  on `SDLC_RUNNER_HEAVY`, so they would move too. The evals have never been run. **Open:** whether check-after-review's
-  89 runs in 11 h each ran `make check`, or mostly skipped. If they skip inside a step rather than at the job's `if:`,
-  each one would boot an AWS machine (≈ US$0.004 each).
+  on `SDLC_RUNNER_HEAVY`, so they would move too. The evals have never been run. Check-after-review skips at the job's
+  `if:` (M): its `gate` job needs `SDLC_CHECK_AFTER_REVIEW`, which isn't set, and runs on `SDLC_RUNNER` anyway, and its
+  heavy `make-check` job runs only when `gate` says so. So its 89 runs took no runner, and AWS machines boot only for
+  real `make check` runs.
+- c7i.xlarge (4 vCPU, 8 GiB) is ample for 0.85 GB. A 2-vCPU c7i.large would roughly halve the cost (≈ US$1.70 a
+  typical month), but llvmpipe uses every core it gets, and spellbound3d's `make check` failed a timing test on 2 vCPU.
+  So 4 vCPU stays the recommendation; the trial can try 2.
 
 #### B. A, plus the Claude review job
 
@@ -181,8 +185,6 @@ needs no new GitHub permission.
   setup-stack exists only on pc-shop-godot's PR #10 branch, so the change comes after PR #10 merges. As a `.github/`
   change, it needs Kieron's approval and a hand merge.
 - A version file that the Makefile and `fetch_godot.sh` both read, with the Godot version and the zip's SHA512.
-- Say whether check-after-review skips at the job level or inside a step.
-- Peak memory: pc-shop-godot will measure it under `heavy` when a slot frees. c7i.xlarge has 8 GiB.
 
 **In the trial:** check that the frame tests match their reference frames on c7i CPUs. llvmpipe output can differ
 between CPUs, although the tests already pass on GitHub's mixed hosted CPUs.
