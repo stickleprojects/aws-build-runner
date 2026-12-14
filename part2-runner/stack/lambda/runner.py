@@ -27,12 +27,28 @@ import os
 import random
 import secrets
 import time
+from pathlib import Path
 
 import curfew
 import ghapp
 import pools as pools_mod
 
 REPO = os.environ.get("REPO", "stickleprojects/spellbound3d")
+
+
+def read_actors(*paths: Path) -> frozenset:
+    """The accounts allowed to run jobs: the first of `paths` that exists. One login per line, # comments.
+    deploy.sh puts part2-runner/ami/files/allowed-actors.txt, the list the image's job-started hook reads, into the
+    zip beside this file; the second path is that file in the repo, for the tests. No file means nobody (fail closed)."""
+    for path in paths:
+        if path.is_file():
+            return frozenset(line.strip() for line in path.read_text().splitlines()
+                             if line.strip() and not line.lstrip().startswith("#"))
+    return frozenset()
+
+
+_HERE = Path(__file__).resolve().parent
+ALLOWED_ACTORS = read_actors(_HERE / "allowed-actors.txt", _HERE.parents[1] / "ami" / "files" / "allowed-actors.txt")
 # Label -> instance types, tried in order: every spot type, then on-demand. A JIT runner has exactly the
 # one label it's registered with (seen 2026-11-16: no self-hosted, OS or architecture added). Only ours,
 # on purpose: with "self-hosted" it could take jobs meant for the laptop runners (SDLC_RUNNER=spellbound3d-light
@@ -396,12 +412,40 @@ def webhook_pools(now: float, ssm=None) -> None:
         use_pools(good)
 
 
+def actor_allowed(login: str, event: str, allowed: frozenset = None) -> bool:
+    """As job-started.sh's is_allowed_for_event: on a schedule run GitHub drops an App's "[bot]", so there, and only
+    there, a bare login passes when its "[bot]" form is listed."""
+    allowed = ALLOWED_ACTORS if allowed is None else allowed
+    return bool(login) and (login in allowed or (event == "schedule" and not login.endswith("[bot]")
+                                                 and f"{login}[bot]" in allowed))
+
+
+def run_refused(run: dict, allowed: frozenset = None) -> str | None:
+    """None if this run's jobs may get a machine, else why not. The job-started hook refuses the same runs on the
+    machine, but only after it has booted; checking here means a fork's pull request, or anyone not on the list,
+    never starts one (Kieron, 2026-12-14, after #174: a fork can point runs-on at our label)."""
+    head = (run.get("head_repository") or {}).get("full_name")
+    if head != REPO:
+        return f"from {head or 'an unknown repository'}, not {REPO}"
+    event = run.get("event") or ""
+    actor = (run.get("actor") or {}).get("login") or ""
+    triggering = (run.get("triggering_actor") or {}).get("login") or actor
+    for who in (actor, triggering):
+        if not actor_allowed(who, event, allowed):
+            return f"actor {who or '(none)'!r} is not allowed"
+    return None
+
+
 def queued_jobs(gh: GitHub, started: dict | None = None) -> list[dict]:
     """Queued jobs for our label, in any run that isn't finished (a run can be in progress with a
     later job still queued). Fills `started`, if given, with {job id: runner name} for our label's other jobs."""
     jobs = {}
     for status in ("queued", "in_progress", "pending", "waiting", "requested"):
         for run in gh.paged(f"/repos/{REPO}/actions/runs?status={status}", "workflow_runs"):
+            why = run_refused(run)
+            if why:
+                log("refused run", run_id=run.get("id"), why=why)
+                continue
             for job in gh.paged(f"/repos/{REPO}/actions/runs/{run['id']}/jobs?filter=latest", "jobs"):
                 pool = pool_for(job.get("labels"))
                 if job.get("status") == "queued" and pool:

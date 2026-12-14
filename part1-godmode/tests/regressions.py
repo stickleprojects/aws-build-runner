@@ -2346,6 +2346,58 @@ def drift_check_reads_documents_as_iam_stores_them(gc=None):
         problems.append("guardrails_check.same() no longer sees a trust narrowed from two items to one")
     return problems
 
+@rule("2026-12-14 (after #174): the launcher counted every queued job on our labels, whoever ran it. A fork's pull "
+      "request in a public repo can point runs-on at our label, so it would have booted a machine (the job-started "
+      "hook refuses it only once the machine is up).")
+def launcher_never_starts_a_machine_for_a_fork_or_an_outsider(runner_py=None, deploy=None):
+    import importlib.util
+    import tempfile
+    import zipfile
+    lam = P2 / "stack" / "lambda"
+    sys.path.insert(0, str(lam))
+    try:
+        spec = importlib.util.spec_from_file_location("runner_forks", runner_py or lam / "runner.py")
+        r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(r)
+    finally:
+        sys.path.remove(str(lam))
+    heavy = next(p for p in r.POOLS if r.POOLS[p].get("class") == "heavy")
+    own = {"id": 1, "event": "push", "head_repository": {"full_name": r.REPO}, "actor": {"login": "stickleprojects"},
+           "triggering_actor": {"login": "stickleprojects"}}
+    runs = [own,
+            {**own, "id": 2, "event": "pull_request", "head_repository": {"full_name": "outsider/fork"},
+             "actor": {"login": "outsider"}, "triggering_actor": {"login": "outsider"}},
+            {**own, "id": 3, "actor": {"login": "outsider"}, "triggering_actor": {"login": "outsider"}},
+            {**own, "id": 4, "triggering_actor": {"login": "outsider"}}]
+
+    class GH:
+        def paged(self, path, key):
+            if key == "workflow_runs":
+                return runs if "status=queued" in path else []
+            rid = int(path.split("/runs/")[1].split("/")[0])
+            return [{"id": rid, "status": "queued", "labels": [heavy]}]
+
+    problems = []
+    r.log = lambda *a, **k: None
+    counted = sorted(j["id"] for j in r.queued_jobs(GH()))
+    if counted != [1]:
+        problems.append(f"queued_jobs counted runs {counted} (want [1]: a fork, an outsider and an outsider's re-run "
+                        "must never get a machine)")
+    # deploy.sh must ship the allowlist in the Lambda zip, or the launcher refuses everyone (fails closed).
+    text = deploy if deploy is not None else (P2 / "stack" / "deploy.sh").read_text()
+    m = re.search(r"python3 -I - \"\$zip\" lambda <<'EOF'\n(.*?)\nEOF\n", text, re.S)
+    if not m:
+        return problems + ["deploy.sh: the Lambda zip step wasn't found"]
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / "l.zip"
+        run = subprocess.run([sys.executable, "-I", "-", str(out), "lambda"], input=m.group(1), text=True,
+                             capture_output=True, cwd=P2 / "stack")
+        names = zipfile.ZipFile(out).namelist() if run.returncode == 0 and out.exists() else []
+    if "allowed-actors.txt" not in names:
+        problems.append(f"deploy.sh's Lambda zip has no allowed-actors.txt ({names or run.stderr.strip()[-200:]})")
+    return problems
+
+
 def main():
     wanted = sys.argv[1:]  # rule names; none = all
     unknown = set(wanted) - {name for name, _, _ in RULES}

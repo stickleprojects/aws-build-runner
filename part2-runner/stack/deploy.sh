@@ -87,6 +87,11 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         info = zipfile.ZipInfo(f.name, date_time=(2020, 1, 1, 0, 0, 0))
         info.external_attr = 0o644 << 16
         z.writestr(info, f.read_bytes(), zipfile.ZIP_DEFLATED)
+    # The launcher refuses runs by anyone not on the image's job-started allowlist, so it ships the same file.
+    actors = src.resolve().parents[1] / "ami" / "files" / "allowed-actors.txt"
+    info = zipfile.ZipInfo(actors.name, date_time=(2020, 1, 1, 0, 0, 0))
+    info.external_attr = 0o644 << 16
+    z.writestr(info, actors.read_bytes(), zipfile.ZIP_DEFLATED)
 EOF
 key="lambda/$(sha256sum "$zip" | cut -c1-16).zip"
 aws s3 cp "$zip" "s3://${bucket}/${key}" --quiet
