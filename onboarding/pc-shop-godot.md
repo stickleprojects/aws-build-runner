@@ -3,7 +3,7 @@
 ## Request 1: CI runners (2026-12-14)
 
 Status: **decided, 2026-12-14: go with A, the curfew exception (4) and the evals refusal (b) (Kieron).** Nothing is
-built yet. Still open: whether the tools go in through a pc-shop-godot Dockerfile from the start (see [Decision](#decision)).
+built yet. Tools: host tools now, a pc-shop-godot Dockerfile later (see [Decision](#decision)).
 The facts come from the pc-shop-godot session (`SDLC build stage for 0001`, 2026-12-14). It read them from the repo's
 workflows, its `gh` run history (200 runs, 13 Dec 13:04Z to 14 Dec 00:17Z) and the setup-stack action on PR #10's
 branch. **M** = measured, **D** = documented, **G** = guess. Prices are US$ for Sydney. Spot prices were checked
@@ -202,7 +202,8 @@ Kieron, 2026-12-14 ("agree with your recommendations"):
 3. ~~The evals' token~~: decided (b), the hook refuses evals on pc-shop-godot's pool (2026-12-14).
 4. Open: after checking GitHub's billing page: should pc-shop-godot's light jobs get a laptop runner to save the free
    minutes?
-5. Open: Kieron suggests pc-shop-godot includes a Docker setup, so jobs don't fetch Godot or install packages on each
-   run. That is the [ADR-0003](../adr/0003-project-owned-images.md) contract
-   ([MACHINE-REGISTRATION.md](../part2-runner/MACHINE-REGISTRATION.md)). Option A's host-tools bake also stops the
-   per-run installs. The route between them is being decided.
+5. **Docker: host tools now, Docker later** (Kieron, 2026-12-14). We bake pc-shop-godot's tools onto the image as in
+   option A (≈ 1–2 days, + ≈ US$0.25 a month), so jobs stop fetching Godot and installing packages each run.
+   pc-shop-godot writes its Dockerfile now, to the [ADR-0003](../adr/0003-project-owned-images.md) contract
+   ([MACHINE-REGISTRATION.md](../part2-runner/MACHINE-REGISTRATION.md)), and checks it locally. Its jobs move into
+   the container when the ADR-0003 container work (phase 1's spike and bake, then phase 2) is built.
