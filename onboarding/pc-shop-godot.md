@@ -1,9 +1,42 @@
 # pc-shop-godot: onboarding assessment
 
+## Update, 2026-12-14: the repo is going public, so the decision is reopened
+
+**Decided: D, stay on GitHub-hosted** (Kieron, 2026-12-14, in pc-shop-godot's terminal: "stay on github hosted";
+relayed by its session). pc-shop-godot is not onboarded, and nothing is needed on the AWS side. pc-shop-godot is
+planning `actions/cache` for the Godot zip and NuGet itself.
+
+Kieron plans to make pc-shop-godot **public** (his decision, relayed by the pc-shop-godot session on 14 Dec). He has
+asked for the choice to be put back to him with that in mind. Nothing was built for A, so nothing has to be undone.
+
+- **Cost:** for a public repo, GitHub's standard hosted runners are free and unlimited. A public repo's
+  `ubuntu-latest` has 4 vCPU and 16 GiB, the same cores as c7i.xlarge and twice the memory. So **D costs US$0**, is
+  no slower, and stops using the US$18 allowance, which leaves it for Kieron's private repos. A would cost about
+  US$3 a month and buy nothing measurable.
+- **The 45 s setup on hosted runners:** pc-shop-godot's tooling change (version.env, a pinned SHA512, skipping the
+  apt install when the packages are present) goes ahead anyway. On hosted runners, `actions/cache` for the Godot zip
+  (≈ 220 MB) and the NuGet packages gets most of that time back for free. Public repos get 10 GB of cache.
+- **Security: self-hosted runners on a public repo are what GitHub advises against.** For a fork's `pull_request`,
+  GitHub runs the workflow files from the fork. A fork can therefore rewrite `runs-on` to our label, and the fork
+  check in pc-shop-godot's `runs-on` expressions no longer applies. What would still stop it:
+  - Our job-started hook refuses forks and unlisted actors before any step runs. That's in place.
+  - "Require approval for all outside collaborators" in pc-shop-godot's Actions settings. Use "all", not only
+    first-time contributors.
+  - The gap: our webhook checks only the repo before it launches a machine
+    (`part2-runner/stack/lambda/runner.py`). So every fork job aimed at our label would boot an instance before
+    the hook refuses it, at ≈ US$0.004 a boot, and a spammer could repeat that. Closing the gap needs a GitHub
+    API call in the webhook to find the run's head repo and actor, a test that a fork PR which edits `runs-on`
+    is refused before launch, and ≈ half a day of work.
+- **Recommended now: D, stay on GitHub-hosted.** It costs US$0, is as fast, and keeps our runners off a public
+  repo. The curfew exception, the evals refusal, the bake changes and the `shellcheck` package all go with A.
+  **Revisit if** the repo stays private, or hosted runners become a bottleneck.
+- **If Kieron still wants A on the public repo:** the webhook fix and its test come first (≈ half a day). Then
+  everything recorded below, plus `shellcheck` in the bake: pc-shop-godot's apt list is now 8 packages.
+
 ## Request 1: CI runners (2026-12-14)
 
-Status: **decided, 2026-12-14: go with A, the curfew exception (4) and the evals refusal (b) (Kieron).** Nothing is
-built yet. Tools: host tools now, a pc-shop-godot Dockerfile later (see [Decision](#decision)).
+Status: **decided, 2026-12-14: go with A, the curfew exception (4) and the evals refusal (b) (Kieron). Superseded
+the same day by D, stay on GitHub-hosted: see the update above.** Nothing was built. Tools: host tools now, a pc-shop-godot Dockerfile later (see [Decision](#decision)).
 The facts come from the pc-shop-godot session (`SDLC build stage for 0001`, 2026-12-14). It read them from the repo's
 workflows, its `gh` run history (200 runs, 13 Dec 13:04Z to 14 Dec 00:17Z) and the setup-stack action on PR #10's
 branch. **M** = measured, **D** = documented, **G** = guess. Prices are US$ for Sydney. Spot prices were checked
