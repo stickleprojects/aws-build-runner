@@ -155,7 +155,7 @@ needs no new GitHub permission.
     would be an override, and a `.github/` change that Kieron approves and merges by hand.
 
   **Decided (b),** Kieron, 2026-12-14, in pc-shop-godot's terminal, as relayed by its session: "ok we will refuse them
-  from our runner". pc-shop-godot has no eval tasks (no `evals/` folder), and nothing in its pipeline depends on them.
+  from our runner", and confirmed to aws-build-runner's session: "yes, refuse evals on our runner". pc-shop-godot has no eval tasks (no `evals/` folder), and nothing in its pipeline depends on them.
 - The job-started hook allowlists get the repo `stickleprojects/pc-shop-godot` and the actors `stickleprojects` and
   `pc-shop-dos-claude[bot]`. A test must show that a fork PR and an unlisted actor are both refused.
 - Everything else stays as it is: one job per fresh machine, no sudo, no Docker, IMDS blocked for `ghrunner`,
