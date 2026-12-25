@@ -36,9 +36,9 @@ facts come from dungeon-crawler1's session ("Performance load test status"), fro
 
 | Option | Monthly cost | Platform work | Project work | Impact |
 |---|---|---|---|---|
-| A. Move the 3 build jobs to AWS (c7i.large spot) | **US$1.52–8.76** | ≈ 36 h (the [multi-repo plan](../part2-runner/MULTI-REPO-PLAN.md), 32 h ±30%, plus 3.5 h) | install hook and dropping `sudo` from `setup-build`: 3–6 h (assumed; dungeon-crawler1 to confirm) | takes up to 3 of the 4 shared machines; can cross the budget stop (below) |
+| A. Move the 3 build jobs to AWS (c7i.large spot) | **US$1.52–8.76** | ≈ 36 h (the [multi-repo plan](../part2-runner/MULTI-REPO-PLAN.md), 32 h ±30%, plus 3.5 h) | install hook and dropping `sudo` from `setup-build`: 1–3 h (assumed, dungeon-crawler1's estimate) | takes up to 3 of the 4 shared machines; can cross the budget stop (below) |
 | A′. As A, on c7i.xlarge (4 vCPU) | **US$2.24–10.49** | as A | as A | as A |
-| B. Hosted, with a prebuilt container image | US$0 | 0 h | a Dockerfile, 3–5 h (assumed), plus about 1 h to measure the pull time | none on the platform. The saving is 90 s minus the image pull (several GB, every job), unmeasured |
+| B. Hosted, with a prebuilt container image | US$0 | 0 h | a Dockerfile, a publish workflow and `container:` in two workflows: 3–5 h (assumed, confirmed by dungeon-crawler1), plus about 1 h to measure the pull time | none on the platform. The saving is 90 s minus the image pull (several GB, every job), unmeasured |
 | **C. Hosted, as is (recommended)** | **US$0** | 0 h | 0 h | none |
 
 ### Cost workings
@@ -71,8 +71,11 @@ At *k* = 1.0 it saves about 45 s a run.
 | 4 | Trial: its 3 jobs on AWS beside hosted, measuring *k*, cost and reclaims | 2 |
 | | **Total for A** | **≈ 36 (25–46)** |
 
-The biggest risk is the plan's image task (see the plan). The project's own work (an install script, and taking `sudo`
-out of `setup-build`) is assumed at 3–6 hours; dungeon-crawler1's session should confirm it.
+The biggest risk is the plan's image task (see the plan). The project's own work is assumed at 1–3 hours
+(dungeon-crawler1's estimate, 25 Dec). Its install is already scripted: one `apt` step (wine, wine64, p7zip-full, xvfb,
+libgl1-mesa-dri), the android workload, and `tools/ci/setup-mgfxc-wine.sh`. The unknown is what its jobs take from
+GitHub's hosted image that ours lacks, above all the Android SDK (`ANDROID_HOME`). Hours are Claude-session working
+time including CI round trips, excluding waiting for Kieron's review.
 
 ### Impact
 
