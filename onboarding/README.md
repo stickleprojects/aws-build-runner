@@ -8,7 +8,8 @@ something goes wrong. **Status: v1, 2026-12-25.** It replaces the draft written 
   `aws-build-machine` on Kieron's laptop).
 - **Kieron** owns the AWS account and decides everything that costs money, raises a limit or widens access.
 
-Past requests: [oolite](oolite.md) (pilot), [pc-shop-godot](pc-shop-godot.md) (stayed on GitHub-hosted). The machine
+Past requests: [oolite](oolite.md) (pilot), [pc-shop-godot](pc-shop-godot.md) (stayed on GitHub-hosted),
+[dungeon-crawler1](dungeon-crawler1.md) (stayed on GitHub-hosted). The machine
 contract this process leads to is [part2-runner/MACHINE-REGISTRATION.md](../part2-runner/MACHINE-REGISTRATION.md).
 
 ## The steps

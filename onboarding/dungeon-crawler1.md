@@ -2,7 +2,8 @@
 
 ## Request 1: CI runners (2026-12-25)
 
-Status: **assessed, waiting for Kieron's decision.** Written to the [estimate rules](ASSESSMENT.md) (PR #179). The
+Status: **decided, 2026-12-25: C, stay on GitHub-hosted runners as they are (Kieron, in the terminal).** Nothing is
+built on the platform. The emulator trial on a hosted runner goes ahead (see [Emulator tests](#emulator-tests-added-2026-12-25)). Written to the [estimate rules](ASSESSMENT.md) (PR #179). The
 facts come from dungeon-crawler1's session ("Performance load test status"), from `origin/main` at `b507ca8` on
 2026-12-25, and it checked them (step 3) the same day.
 
@@ -115,5 +116,6 @@ API 37, `google_apis_playstore`, x86_64, 2 GB RAM and 4 cores.
 
 ### Decision
 
-Pending: Kieron picks A, A′, B or C. B and C need nothing from the platform. For A, the multi-repo plan is approved
-and built first. B starts as a trial measuring the image pull against today's 90 s setup.
+**C** (Kieron, 2026-12-25). dungeon-crawler1 stays on GitHub-hosted runners, and nothing changes on the platform.
+Revisit if the repo goes private, or hosted runners become a bottleneck. This project doesn't need the multi-repo
+plan.
