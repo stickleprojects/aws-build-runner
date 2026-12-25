@@ -18,7 +18,7 @@ Each step ends with something written down. Nothing is built before step 4.
 | # | Step | Who | Done when |
 |---|---|---|---|
 | 1 | **Request.** Copy [REQUEST.md](REQUEST.md), fill it in, and send it to the platform session. | Project | Every question has an answer. "Don't know" is an answer. |
-| 2 | **Assessment.** Write `onboarding/<project>.md`: fit, options, the monthly cost of every option, security, and what has to change on each side. | Platform | Opened as a PR in this repo. |
+| 2 | **Assessment.** Write `onboarding/<project>.md` from [ASSESSMENT.md](ASSESSMENT.md): every option with a worked monthly cost, a worked effort estimate, and its impact on the other projects, the shared limits, security and operations. | Platform | Opened as a PR in this repo, and it passes the [estimate rules](ASSESSMENT.md#the-estimate-rules). |
 | 3 | **Check.** Read the assessment and correct any fact about the project. | Project | The project's session confirms it to the platform session, or sends corrections. |
 | 4 | **Decision.** Yes, no or not yet, and which option. | Kieron | He approves the assessment PR on GitHub. A chat or Telegram "yes" doesn't count. |
 | 5 | **Build.** Platform: registry entry, allowlists, image, pools, and any policy change (`approved: pending`). Project: its Dockerfile, health check and `machines.json` ([the contract](../part2-runner/MACHINE-REGISTRATION.md)). | Both | Merged, deployed, and a test job has run on the new label. |
