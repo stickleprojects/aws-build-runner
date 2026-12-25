@@ -97,6 +97,22 @@ time including CI round trips, excluding waiting for Kieron's review.
   option.
 - **B and C:** no impact on the platform.
 
+### Emulator tests (added 2026-12-25)
+
+No CI job uses an emulator today, but one may come: the local check `tools/emulator-scroll-check.sh` runs an AVD with
+API 37, `google_apis_playstore`, x86_64, 2 GB RAM and 4 cores.
+
+| | GitHub-hosted (C) | AWS (A) |
+|---|---|---|
+| Hardware acceleration (KVM) | supported on standard Linux runners since April 2024 (GitHub changelog); the job adds a udev rule for `/dev/kvm` | only on c8i, m8i or r8i with nested virtualisation turned on (AWS docs) |
+| Runner | 4 vCPU, 16 GiB (public repo), which fits the AVD | c8i.xlarge, 4 vCPU, 8 GiB |
+| Cost | US$0 (public repo) | US$0.099 an hour spot, priced 24 Dec 2026 |
+| Platform work | 0 h | about 8 h on top of the multi-repo plan: turn virtualisation on for that project's machines, pass `/dev/kvm` to jobs, test that an emulator boots (assumed, not broken down further) |
+| Unknown | the system image download and boot time on a hosted runner, and whether the Play Store image runs headless there | the same, plus the platform work |
+
+**Emulator tests don't need AWS either.** dungeon-crawler1 is asked to run one trial emulator job on a hosted runner
+(about 1 hour of its work, assumed), measuring the download, boot and test times. That settles the unknowns above.
+
 ### Decision
 
 Pending: Kieron picks A, A′, B or C. B and C need nothing from the platform. For A, the multi-repo plan is approved
