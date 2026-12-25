@@ -9,8 +9,9 @@ has about 4 hours of CI history, so the run rate isn't known yet.
 
 ### Summary
 
-- **Recommended: B, stay on GitHub-hosted runners, plus a prebuilt container image.** It costs US$0, and saves most
-  of the 90 s each job spends installing tools. It needs no work on the platform.
+- **Recommended: C, stay on GitHub-hosted runners as they are.** It costs US$0 and needs no work from either side.
+  B (a prebuilt container image) might save some of the 90 s each job spends installing tools, but each job would
+  have to pull an image of several GB, so measure that with a trial image before choosing it.
 - **Why not AWS:** the repo is public, so GitHub's standard hosted runners (4 vCPU, 16 GiB) are free and unlimited. Every
   tool it needs already works there, Wine for the shaders included. No CI job uses an Android emulator, so it doesn't need
   virtualisation or a Windows machine. Moving to AWS would cost money, add a public repo to our machines, take 3 of the 4
@@ -40,8 +41,8 @@ has about 4 hours of CI history, so the run rate isn't known yet.
 | | Monthly cost | Work | For | Against |
 |---|---|---|---|---|
 | **A. Move the build jobs to AWS** | ≈ US$4 at 10 full runs a day, ≈ US$12 at 30 (spot, c7i.large); twice that on c7i.xlarge to match the hosted runner's 4 vCPU | Platform: phase 2 of the [machine contract](../part2-runner/MACHINE-REGISTRATION.md) (registry and `machines.json`), several days. Project: a Dockerfile, a health check, and dropping `sudo` from `setup-build` | Tools baked in, so no setup time | Costs money that GitHub gives free. At 30 runs a day it nearly doubles the platform's typical US$13 month. Each full run takes 3 of the 4 shared machines. Puts a public repo on our machines. Overnight PRs wait until 07:00 |
-| **B. Stay on GitHub-hosted, with a prebuilt container image (recommended)** | US$0 | Project only: a Dockerfile with the tools, published to GitHub's container registry (free for public repos) and used as the jobs' `container:` | Most of the 90 s goes. Free, no curfew, no shared machine limit. The same Dockerfile works on AWS later | GitHub pulls the image at the start of each job (it's cached on their side) |
-| C. Stay on GitHub-hosted as it is | US$0 | None | Nothing changes | Keeps the 90 s setup per job |
+| B. Stay on GitHub-hosted, with a prebuilt container image | US$0 | Project only: a Dockerfile with every tool, the Android SDK included (today it comes from the runner image), published to GitHub's container registry (free for public repos) and used as the jobs' `container:` | Might save part of the 90 s. The same Dockerfile would work on AWS later | Hosted runners are fresh machines, so **every job pulls the whole image**, several GB with the .NET SDK, android workload, JDK, Android SDK and Wine. The net saving is 90 s minus the pull time, which hasn't been measured and could be zero or negative. Measure it with a trial image first |
+| **C. Stay on GitHub-hosted as it is (recommended)** | US$0 | None | Free, works today, no curfew, no shared machine limit | Keeps the 90 s setup per job |
 
 How A's cost is worked out: a full run is 3 jobs of about 4–5 billed minutes each (boot, job, shutdown), about 0.25
 machine-hours. At US$0.052 an hour (c7i.large spot in Sydney, 25 Dec), that's about US$0.013 a run. On-demand
@@ -61,5 +62,8 @@ job and its signing secrets stay on GitHub-hosted runners under any option.
 
 ### Decision
 
-Pending: Kieron picks A, B or C. B and C need nothing from the platform. With B, the project builds its Dockerfile
-when it chooses.
+Pending: Kieron picks A, B or C. B and C need nothing from the platform. B should start as a trial: one job on a
+trial image, with the pull time measured against today's 90 s setup.
+
+The fact check (step 3) was done by dungeon-crawler1's session on 2026-12-25. The facts from the form were right. It
+corrected option B: the saving had been stated as fact, and the image was wrongly said to be cached between jobs.
