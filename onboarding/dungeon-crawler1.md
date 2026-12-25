@@ -2,68 +2,99 @@
 
 ## Request 1: CI runners (2026-12-25)
 
-Status: **assessed, waiting for Kieron's decision.** This is step 2 of the
-[onboarding process](README.md) (v1, PR #177). The facts come from dungeon-crawler1's session ("Performance load test
-status"), which filled in the request form from `origin/main` at `b507ca8` on 2026-12-25. The repo is 4 days old and
-has about 4 hours of CI history, so the run rate isn't known yet.
+Status: **assessed, waiting for Kieron's decision.** Written to the [estimate rules](ASSESSMENT.md) (PR #179). The
+facts come from dungeon-crawler1's session ("Performance load test status"), from `origin/main` at `b507ca8` on
+2026-12-25, and it checked them (step 3) the same day.
 
 ### Summary
 
-- **Recommended: C, stay on GitHub-hosted runners as they are.** It costs US$0 and needs no work from either side.
-  B (a prebuilt container image) might save some of the 90 s each job spends installing tools, but each job would
-  have to pull an image of several GB, so measure that with a trial image before choosing it.
-- **Why not AWS:** the repo is public, so GitHub's standard hosted runners (4 vCPU, 16 GiB) are free and unlimited. Every
-  tool it needs already works there, Wine for the shaders included. No CI job uses an Android emulator, so it doesn't need
-  virtualisation or a Windows machine. Moving to AWS would cost money, add a public repo to our machines, take 3 of the 4
-  shared machines for each full run, and hold overnight PRs until 07:00.
-- **Revisit if** the repo goes private, emulator tests move into CI, or hosted runners become a bottleneck.
+- **Recommended: C, stay on GitHub-hosted runners as they are.** It costs US$0 and 0 hours. A (AWS) costs
+  US$1.50–10.50 a month and about 36 hours of platform work first. It is faster only if our 2-vCPU machines run these
+  jobs at no worse than 1.6× the hosted runner's time (not measured). It also takes shared machines from spellbound3d,
+  and in spellbound3d's busiest month it would cross the US$29 budget stop at about 12 full runs a day.
+- **It changes if:** the repo goes private (hosted runners then use the US$18 allowance), or a trial shows our
+  machines no slower than about 1.3× hosted *and* Kieron values roughly 40 s saved a run over the cost and the
+  shared-machine impact.
 
-### What dungeon-crawler1 told us
+### Inputs
 
-| | |
-|---|---|
-| Repo | `stickleprojects/dungeon-crawler1`, **public** on purpose, to use GitHub's free public runners |
-| Triggers | Pull requests (mostly `dungeon-crawler1-claude[bot]`), pushes to `main`, `v*` tags for a release. No schedules |
-| Jobs | Detect changes (7 s), Tests and coverage (159 s), Build desktop (153 s, with an xvfb smoke run), Build Android, an APK (162 s), CI gate (3 s). Publish runs on a tag and hasn't run yet |
-| Parallelism | A full run starts 3 build jobs at once |
-| Setup time | About 90 s of each 2.5–3 minute job is installing tools: the .NET android workload, apt Wine, Xvfb and Mesa, NuGet |
-| Tools | .NET SDK 10.0.x, the .NET android workload, JDK 17, Android SDK (versions pending), MonoGame 3.8.6.1, Wine 9.0, Xvfb, Mesa |
-| Shaders | 2 `.fx` files, compiled with **Wine on Linux in CI today, and it works** (about 5 s) |
-| Android emulator | **None in CI.** One local script runs an emulator by hand on the laptop |
-| Windows or macOS | Not needed: the Windows package is cross-published from Linux |
-| Host access | `setup-build` uses `sudo apt-get`, so an AWS image would be needed (no Dockerfile yet) |
-| Secrets | Four Android signing secrets, used only by the publish job |
-| Curfew | Nothing must run 22:00–07:00. No step checks the time |
-| Pending | Runs a day and a week, peak memory and CPU, disk size, the fork-PR approval setting, exact Android SDK versions, a budget figure |
+| Input | Value | Kind | Source, or what settles it |
+|---|---|---|---|
+| Job times on hosted runners | Tests 159 s, Build desktop 153 s, Build Android 162 s (medians) | measured | dungeon-crawler1's run history, 25 Dec; example run 51696488278 |
+| Setup inside each job (installing tools) | 90 s | measured | median of `setup-build`, 91–92 s |
+| Jobs per full run that would move | 3 (Detect changes, CI gate and Publish stay on GitHub) | documented | `ci.yml`, the request form |
+| Full runs a day | **5–30** | assumed | 12 runs in the first 4 hours (some narrowed to fewer jobs) is a first-day burst. Two weeks of history settles it |
+| Speed on c7i.large (2 vCPU) vs the hosted runner (4 vCPU), as a time ratio *k* | **1.0–2.0** | assumed | a trial job on c7i.large |
+| Launch overhead per job | 45 s median (73 s at the 90th percentile) | measured | 38 light jobs, 5–24 Dec ([reference](ASSESSMENT.md#reference-numbers)) |
+| Shutdown per job | 20 s (10–60) | assumed | not yet measured |
+| c7i.large / c7i.xlarge spot, Sydney | US$0.0515 / US$0.0953 an hour | priced | 24 Dec 2026 |
+| GB the tools add to each kept image | **4–6 GB** | assumed | from package sizes: `dotnet-sdk-10.0` 342 MB and `openjdk-17-jdk-headless` 77 MB (apt, measured), plus the android workload, Android SDK, Wine with its libraries and a warm NuGet cache (0.72–0.96 GB compressed, measured by dungeon-crawler1). The first bake settles it |
+| Snapshot storage | US$0.055 a GB-month × 3 kept images | measured | Dec 2026 bill |
+| spellbound3d's month | typical US$13, busiest US$25 | `cost_boundary` | |
 
 ### Options
 
-| | Monthly cost | Work | For | Against |
+| Option | Monthly cost | Platform work | Project work | Impact |
 |---|---|---|---|---|
-| **A. Move the build jobs to AWS** | ≈ US$4 at 10 full runs a day, ≈ US$12 at 30 (spot, c7i.large); twice that on c7i.xlarge to match the hosted runner's 4 vCPU | Platform: phase 2 of the [machine contract](../part2-runner/MACHINE-REGISTRATION.md) (registry and `machines.json`), several days. Project: a Dockerfile, a health check, and dropping `sudo` from `setup-build` | Tools baked in, so no setup time | Costs money that GitHub gives free. At 30 runs a day it nearly doubles the platform's typical US$13 month. Each full run takes 3 of the 4 shared machines. Puts a public repo on our machines. Overnight PRs wait until 07:00 |
-| B. Stay on GitHub-hosted, with a prebuilt container image | US$0 | Project only: a Dockerfile with every tool, the Android SDK included (today it comes from the runner image), published to GitHub's container registry (free for public repos) and used as the jobs' `container:` | Might save part of the 90 s. The same Dockerfile would work on AWS later | Hosted runners are fresh machines, so **every job pulls the whole image**, several GB with the .NET SDK, android workload, JDK, Android SDK and Wine. The net saving is 90 s minus the pull time, which hasn't been measured and could be zero or negative. Measure it with a trial image first |
-| **C. Stay on GitHub-hosted as it is (recommended)** | US$0 | None | Free, works today, no curfew, no shared machine limit | Keeps the 90 s setup per job |
+| A. Move the 3 build jobs to AWS (c7i.large spot) | **US$1.52–8.76** | ≈ 36 h (the [multi-repo plan](../part2-runner/MULTI-REPO-PLAN.md), 32 h ±30%, plus 3.5 h) | install hook and dropping `sudo` from `setup-build`: 3–6 h (assumed; dungeon-crawler1 to confirm) | takes up to 3 of the 4 shared machines; can cross the budget stop (below) |
+| A′. As A, on c7i.xlarge (4 vCPU) | **US$2.24–10.49** | as A | as A | as A |
+| B. Hosted, with a prebuilt container image | US$0 | 0 h | a Dockerfile, 3–5 h (assumed), plus about 1 h to measure the pull time | none on the platform. The saving is 90 s minus the image pull (several GB, every job), unmeasured |
+| **C. Hosted, as is (recommended)** | **US$0** | 0 h | 0 h | none |
 
-How A's cost is worked out: a full run is 3 jobs of about 4–5 billed minutes each (boot, job, shutdown), about 0.25
-machine-hours. At US$0.052 an hour (c7i.large spot in Sydney, 25 Dec), that's about US$0.013 a run. On-demand
-(US$0.117 an hour) more than doubles it. Under every option, the kept images and the weekly rebuild don't change.
+### Cost workings
 
-**The emulator and Windows questions don't apply now.** If emulator tests ever move into CI, an emulator on AWS needs
-c8i.xlarge with nested virtualisation turned on: about US$0.099 an hour on spot, about 4% more than today's heavy
-machine, plus about a day of platform work. GitHub's hosted Linux runners also support KVM, so check there first. A
-Windows machine isn't needed while Wine works.
+**A, per job on AWS** = 45 s overhead + (hosted time − 90 s setup) × *k* + 20 s shutdown.
 
-### Security
+| *k* | Tests | Desktop | Android | Per full run | At US$0.0515 an hour |
+|---|---|---|---|---|---|
+| 1.0 | 134 s | 128 s | 137 s | 399 s | US$0.0057 |
+| 2.0 | 203 s | 191 s | 209 s | 603 s | US$0.0086 |
 
-If A were chosen, the gate in [the process](README.md#security-gate) applies. The launcher already refuses runs from
-forks and unlisted actors before it starts a machine (#175). The repo would need "require approval for all outside
-collaborators" (the setting is pending), and `dungeon-crawler1-claude[bot]` added to the actor allowlist. The publish
-job and its signing secrets stay on GitHub-hosted runners under any option.
+- **Per month** = per run × runs a day × 30. At 5 runs a day that's US$0.86–1.29; at 30 a day, US$5.14–7.77.
+- **Image** = 4–6 GB × 3 × US$0.055, so US$0.66–0.99 a month.
+- **A in total: US$1.52–8.76 a month.**
+- **A′ (c7i.xlarge):** take *k* ≈ 1.0 (same cores as hosted; assumed). Then 399 s × US$0.0953 an hour = US$0.0106 a run,
+  so US$1.58–9.50 a month for compute, and **US$2.24–10.49** with the image.
+- **B and C:** US$0. The repo is public, so its hosted runners are free.
+
+**Speed.** Today's longest job, 162 s, sets how long a run takes on hosted runners. On AWS the longest job takes
+45 s + 72 s × *k* until it finishes: 117 s at *k* = 1.0, 189 s at *k* = 2.0. **A is faster only while *k* < 1.6.**
+At *k* = 1.0 it saves about 45 s a run.
+
+### Effort workings
+
+| # | Task | Hours |
+|---|---|---|
+| 1 | The [multi-repo plan](../part2-runner/MULTI-REPO-PLAN.md): registry, launcher, image hooks, tests, live check | 32 (22–42) |
+| 2 | dungeon-crawler1's registry entry, labels and cap; `dungeon-crawler1-claude[bot]` on `allowed-actors.txt` | 0.5 |
+| 3 | Review its install hook; a bake with its tools; check the disk stays under 80% | 1 |
+| 4 | Trial: its 3 jobs on AWS beside hosted, measuring *k*, cost and reclaims | 2 |
+| | **Total for A** | **≈ 36 (25–46)** |
+
+The biggest risk is the plan's image task (see the plan). The project's own work (an install script, and taking `sudo`
+out of `setup-build`) is assumed at 3–6 hours; dungeon-crawler1's session should confirm it.
+
+### Impact
+
+- **Other projects (A):** a full run asks for 3 machines for 128–209 s each. With dungeon-crawler1 capped at 2
+  machines, spellbound3d always keeps 2, and dungeon-crawler1's third job waits for a free machine, adding up to
+  209 s to its run. Without a cap, a full run can leave spellbound3d one machine.
+- **Budget (A):** spellbound3d's typical month goes from US$13 to US$14.52–21.76; its busiest month from US$25 to
+  US$26.52–33.76. The budget stop is at US$29, and it stops **every** project's builds. Cost (on c7i.large, *k* = 2) is
+  0.0086 × 30 × *runs a day* for compute plus up to US$0.99 for the image, so a busy spellbound3d month crosses the
+  stop once dungeon-crawler1 tops US$4 a month: at about **12 full runs a day** or more.
+- **Image (A):** +4–6 GB on every kept image (US$0.66–0.99 a month), and every spellbound3d machine carries these
+  tools too. One bake for both projects: a broken install in either fails the weekly bake for both (the last good image
+  keeps serving).
+- **Operations (A):** dungeon-crawler1's bot opens PRs at any hour. Checks on a PR pushed after 22:00 would wait until
+  07:00; on hosted runners they don't wait. The platform takes on its image hook in every weekly bake.
+- **Security (A):** a public repo on our machines. The launcher already refuses forks and unlisted actors before it
+  starts a machine (#175), and the job hook checks again. The repo's "require approval for all outside collaborators"
+  setting is still unread (pending). The publish job and its signing secrets stay on GitHub-hosted runners under every
+  option.
+- **B and C:** no impact on the platform.
 
 ### Decision
 
-Pending: Kieron picks A, B or C. B and C need nothing from the platform. B should start as a trial: one job on a
-trial image, with the pull time measured against today's 90 s setup.
-
-The fact check (step 3) was done by dungeon-crawler1's session on 2026-12-25. The facts from the form were right. It
-corrected option B: the saving had been stated as fact, and the image was wrongly said to be cached between jobs.
+Pending: Kieron picks A, A′, B or C. B and C need nothing from the platform. For A, the multi-repo plan is approved
+and built first. B starts as a trial measuring the image pull against today's 90 s setup.
