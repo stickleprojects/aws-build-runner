@@ -7,6 +7,7 @@ import copy
 import datetime as dt
 import importlib.util
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -56,9 +57,13 @@ def spend(actual, forecast="9.50", updated="2026-11-15T08:00:00+11:00", limit="2
 
 
 s, a, w = run()
-check("all well: OK, with the month's spend and forecast", s.startswith("AWS OK: US$4.10 spent this month, forecast US$9.50")
+check("all well: OK, with the month's spend and forecast", s.startswith("AWS OK: US$4.10 to pay this month after credits (forecast US$9.50")
       and not a and not w, (s, a, w))
-check("the summary shows usage before credits", "usage before credits US$4.10" in s, s)
+check("the summary shows usage before credits", "US$4.10 before credits" in s, s)
+# 2026-12-27: the message led with the stop and ceiling; Kieron wants to-pay, then before credits, then those last.
+order = [s.find(x) for x in ("after credits", "before credits", "stop US$29", "ceiling US$35")]
+check("order: to pay after credits, before credits, stop and ceiling last", -1 not in order and order == sorted(order)
+      and s.endswith("stop US$29, ceiling US$35"), s)
 # 2026-11-26: credits covered the bill, so the stop's budget read US$0.00; only the usage budget sees spending.
 credited = {"BudgetLimit": {"Amount": "29.0"}, "CalculatedSpend": {"ActualSpend": {"Amount": "0.0"}},
             "LastUpdatedTime": "2026-11-15T08:00:00+11:00"}
@@ -71,17 +76,16 @@ s, a, w = run(budget=credited, usage=usage("14.00"))
 check("usage ahead of the busiest month while credited: a warning", any("before credits is running ahead" in x for x in w), w)
 # After credits (Kieron, 2026-12-08): the share credits paid, and the month's pace before and after them.
 s, a, w = run(budget=credited, usage=usage("3.00"))
-check("credits paid it all: 100%, and nothing after credits", "(credits paid 100%)" in s
-      and "after credits while they last" in s and "≈US$0.00 after credits" in s, s)
+check("credits paid it all: 100%, and nothing after credits", "(credits paid 100%," in s
+      and "on pace for ≈US$0.00 while credits last" in s, s)
 s, a, w = run(budget=spend("2.00"), usage=usage("4.00"))
-check("credits paid half: 50%, and half the pace after credits", "(credits paid 50%)" in s, s)
-pace = float(s.split("on pace for ≈US$")[1].split()[0])
-after = float(s.split("usage, ≈US$")[1].split()[0])
+check("credits paid half: 50%, and half the pace after credits", "(credits paid 50%," in s, s)
+after, pace = (float(x) for x in re.findall(r"on pace for ≈US\$([0-9]+\.[0-9]+)", s))
 check("...the after-credits pace is half the usage pace", abs(after - pace / 2) < 0.011, s)
 s, a, w = run(budget=spend("0.0"), usage=usage("0.0"))
 check("no usage yet: no credits share or pace", "credits paid" not in s and "on pace" not in s, s)
 s, a, w = run(usage=None)
-check("no usage budget: a warning, and the summary still reads", any("is missing" in x for x in w) and "before credits" not in s, (s, w))
+check("no usage budget: a warning, and the summary still reads", any("is missing" in x for x in w) and " before credits" not in s, (s, w))
 s, a, w = run(budget=spend("15.00"))
 check("over 50% of the stop: a warning", s.startswith("AWS WARN") and any("50%" in x for x in w), w)
 s, a, w = run(budget=spend("24.00"))
@@ -183,7 +187,7 @@ dc.aws, dc.config, dc.telegram = real
 
 s, a, w = run(lambda_limit=10)
 check("Lambda limit 10: a warning (can't reserve)", any("too low" in x for x in w), w)
-check("the Lambda limit doesn't change the budget figures in the summary", "(stop US$29," in s, s)
+check("the Lambda limit doesn't change the budget figures in the summary", "stop US$29," in s, s)
 # 2026-11-26: AWS's minimum is 1,000, so 1,000 is fine; each function's cap and the alarm hold the ceiling.
 s, a, w = run(lambda_limit=1000)
 check("Lambda limit 1,000 (AWS's minimum): quiet", not a and not w, (a, w))
