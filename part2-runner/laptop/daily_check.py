@@ -306,20 +306,23 @@ def evaluate(d: dict, now: dt.datetime, lim: dict) -> tuple[str, list[str], list
                      "Put the laptop's token and chat into /build/telegram/bot-token and chat-id (SecureString)")
 
     state = "ALERT" if alerts else "WARN" if warns else "OK"
-    fc_text = f", forecast US${forecast:.2f}" if forecast is not None else ""
-    usage_text = ""
+    # Order (Kieron, 2026-12-27): what he pays after credits, then usage before credits, then the stop and ceiling last.
+    net = [f"forecast US${forecast:.2f}"] if forecast is not None else []
+    before = ""
     if usage is not None:
         # After credits (Kieron, 2026-12-08): the share credits paid so far, and the month's pace before and after them.
         paid = min(1.0, max(0.0, 1 - spend / usage)) if usage > 0 else None
-        usage_text = f", usage before credits US${usage:.2f}"
+        notes = []
         if paid is not None:
-            usage_text += f" (credits paid {paid:.0%})"
+            notes.append(f"credits paid {paid:.0%}")
             if elapsed > 0.1:
                 pace = usage / elapsed
-                usage_text += (f"; month on pace for ≈US${pace:.2f} usage, ≈US${pace * (1 - paid):.2f} after credits "
-                               "while they last")
-    summary = (f"AWS {state}: US${spend:.2f} spent this month{fc_text} (stop US${limit:g}, ceiling US${lim['ceiling']:g})"
-               f"{usage_text}; {len(d['instances'])} instance(s) running")
+                net.append(f"on pace for ≈US${pace * (1 - paid):.2f} while credits last")
+                notes.append(f"on pace for ≈US${pace:.2f}")
+        before = f"; US${usage:.2f} before credits" + (f" ({', '.join(notes)})" if notes else "")
+    net_text = f" ({', '.join(net)})" if net else ""
+    summary = (f"AWS {state}: US${spend:.2f} to pay this month after credits{net_text}{before}; "
+               f"{len(d['instances'])} instance(s) running; stop US${limit:g}, ceiling US${lim['ceiling']:g}")
     return summary, alerts, warns
 
 
